@@ -21,7 +21,7 @@ import urllib.request
 
 import config
 
-BUILD = "2026-10-31.b1"
+BUILD = "2026-12-05.b3"
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -270,30 +270,32 @@ def test_call():
     return out
 
 
+
+
 # ---------------------------------------------------------------------------
-# The four jobs (Part 7)
+# The jobs (Part 7). Prompts describe the business generically (rule 21).
+# The data sent is public: registry records and published news.
 # ---------------------------------------------------------------------------
-def _lines(stories, limit, with_url=True):
+def _lines(stories, limit):
     rows = []
     for i, s in enumerate(stories[:limit]):
-        bits = [f"[{i}] {s.get('title', '')}", f"({s.get('source', '')}, {s.get('published', '')[:10]})"]
+        bits = [f"[{i}] {s.get('title', '')}", f"({s.get('source', '')}, {(s.get('published') or '')[:10]})"]
         if s.get("summary"):
-            bits.append("- " + s["summary"][:220])
+            bits.append("- " + s["summary"][:200])
         rows.append(" ".join(bits))
     return "\n".join(rows)
 
 
 def learn_vocab(headlines, known_terms):
-    """Job 2: extract company, product and technology names nobody configured."""
+    """Extract company, product and programme names nobody configured."""
     if not headlines:
         return [], {}
     known = ", ".join(sorted(known_terms)[:300])
     prompt = (
         f"You help maintain a keyword list for a news filter used by {config.BUSINESS_DESCRIPTION}.\n"
-        "From the trade-press headlines below, list up to 40 NEW names of companies, products, "
-        "instrument platforms, technologies or programmes in life-science tools, bioprocessing, "
-        "genomics, analytical instruments, diagnostics or pharma services that are NOT already in "
-        "the known list. Lowercase them. Skip generic words.\n"
+        "From the trade-press headlines below, list up to 40 NEW names of biopharma companies, "
+        "CDMOs, CROs, drug candidates or platforms that are NOT already in the known list. "
+        "Lowercase them. Skip generic words.\n"
         "Also list any of your new terms that are ordinary words or place names, each with 2-4 "
         "short lowercase phrases that would show the text is NOT about the company.\n"
         'Return JSON only: {"terms": ["..."], "ambiguous": {"term": ["blocker", "..."]}}\n\n'
@@ -314,53 +316,24 @@ def learn_vocab(headlines, known_terms):
     return terms[:40], amb
 
 
-def spot_companies(stories, known_names):
-    """Job 3: companies getting attention that are on no list."""
-    if len(stories) < 10:
-        return []
-    prompt = (
-        f"These are this week's industry stories for {config.BUSINESS_DESCRIPTION}.\n"
-        "Name up to 8 companies that appear repeatedly or prominently but are NOT in the known list "
-        "and are NOT large pharma customers. For each, say in under 15 words why it is getting "
-        "attention, and give the indices of the stories that mention it.\n"
-        'Return JSON only: {"companies": [{"name": "...", "why": "...", "stories": [0, 3]}]}\n\n'
-        f"Known list: {', '.join(known_names)}\n\nStories:\n{_lines(stories, 120)}")
-    data = call(prompt, 1200)
-    out = []
-    if isinstance(data, dict):
-        for c in data.get("companies", []) or []:
-            if isinstance(c, dict) and c.get("name"):
-                idx = [i for i in c.get("stories", []) if isinstance(i, int) and 0 <= i < len(stories)]
-                out.append({"name": str(c["name"])[:60], "why": str(c.get("why", ""))[:160],
-                            "urls": [stories[i]["url"] for i in idx][:5]})
-    return out[:8]
-
-
 def screen_voice(posts):
-    """Job 1: one global pass over every post (rule 14). Default to keeping.
-    Returns (kept_posts, dropped_count)."""
+    """One global pass over every post (rule 14). Default to keeping."""
     if not posts:
         return [], 0
     kept = []
     for start in range(0, len(posts), config.SCREEN_BATCH):
         batch = posts[start:start + config.SCREEN_BATCH]
-        listing = "\n".join(
-            f"[{i}] {p.get('source', '')}: {p.get('title', '')} - {p.get('summary', '')[:200]}"
-            for i, p in enumerate(batch))
+        listing = "\n".join(f"[{i}] {p.get('source', '')}: {p.get('title', '')} - {p.get('summary', '')[:200]}"
+                            for i, p in enumerate(batch))
         prompt = (
-            "Below are public posts by scientists and lab staff. Keep any post that is plausibly "
-            "about laboratory work, lab instruments, reagents, consumables, bioprocessing, "
-            "sequencing, diagnostics labs, lab software, vendors, service, pricing, procurement, "
-            "or careers and conditions in labs. DEFAULT TO KEEPING. Drop a post only if it is "
-            "clearly about something else (games, sport, a person or place that shares a brand "
-            "name, unrelated hobbies).\n"
+            "Below are public posts by people who work in clinical research, biotech and pharma "
+            "manufacturing. Keep any post that is plausibly about clinical trials, CROs, CDMOs, "
+            "sponsors, sites, vendors, outsourcing, tech transfer, manufacturing, biosimilars, or "
+            "working conditions in these jobs. DEFAULT TO KEEPING. Drop a post only if it is clearly "
+            "about something else.\n"
             'Return JSON only: {"drop": [indices to drop]}\n\n' + listing)
         data = call(prompt, 600)
-        drop = set()
-        if isinstance(data, dict):
-            drop = {i for i in data.get("drop", []) or [] if isinstance(i, int)}
-        elif data is None:
-            drop = set()                     # model failed: keep the batch
+        drop = {i for i in (data or {}).get("drop", []) or [] if isinstance(i, int)} if isinstance(data, dict) else set()
         kept += [p for i, p in enumerate(batch) if i not in drop]
     if len(kept) < len(posts) * config.VOICE_SCREEN_FLOOR:
         seen = {p.get("url") for p in kept}
@@ -368,49 +341,132 @@ def screen_voice(posts):
     return kept, len(posts) - len(kept)
 
 
-def write_brief(region_label, segment_label, stories, rivals):
-    """Job 4: the analyst read for one cell."""
-    rival_lines = "\n".join(f"- {r.get('rival', '')}: {r.get('title', '')}" for r in rivals[:10])
-    prompt = (
-        f"You are a market analyst writing for {config.BUSINESS_DESCRIPTION}.\n"
-        f"Cell: region = {region_label}; segment = {segment_label}.\n"
-        "Using ONLY the stories below, write what is actually happening. Be concrete: name "
-        "companies, places and policies from the stories. Do not invent facts or numbers. If the "
-        "stories do not form a pattern, say so plainly.\n"
-        "Return JSON only, in this shape:\n"
-        '{"read": "2-4 sentences", "implications": ["2-3 short bullets on what it means for an '
-        'instruments, reagents and bioprocessing supplier"], "watch": "the one thing to watch next", '
-        '"titles": ["the 3 most decision-relevant headlines, copied exactly"], '
-        '"indices": [their story indices]}\n\n'
-        f"Stories:\n{_lines(stories, config.STORIES_PER_BRIEF)}\n\n"
-        f"Recent competitor moves (context only):\n{rival_lines or '- none'}")
-    data = call(prompt, 1400)
+def _brief_shape():
+    return ('{"read": "2-4 sentences", "implications": ["2-3 short bullets for a CDMO/CRO '
+            'provider"], "watch": "the one thing to watch next"}')
+
+
+def _clean_brief(data, extra=()):
     if not isinstance(data, dict) or not data.get("read"):
         return None
-    idx = [i for i in data.get("indices", []) or [] if isinstance(i, int) and 0 <= i < len(stories)]
-    titles = [stories[i]["title"] for i in idx][:3] or [str(t) for t in data.get("titles", [])][:3]
-    return {
-        "read": str(data.get("read", ""))[:1200],
-        "implications": [str(x)[:300] for x in (data.get("implications") or [])][:4],
-        "watch": str(data.get("watch", ""))[:300],
-        "titles": titles,
-        "urls": [stories[i]["url"] for i in idx][:3],
-        "model": MODEL,
-    }
+    out = {"read": str(data.get("read", ""))[:1400],
+           "implications": [str(x)[:300] for x in (data.get("implications") or [])][:4],
+           "watch": str(data.get("watch", ""))[:300], "model": MODEL}
+    for k in extra:
+        if k in data:
+            out[k] = data[k]
+    return out
 
 
-def write_voice_brief(region_label, posts):
-    """Job 4b: a short read for the practitioner panel."""
-    listing = "\n".join(f"- {p.get('source', '')}: {p.get('title', '')} - {p.get('summary', '')[:160]}"
-                        for p in posts[:40])
+def write_exec_brief(kpis, tas, accounts, news, signals=""):
+    ta_lines = "\n".join(f"- {v['label']}: {v['trials']} trials, {v['molecules']} molecules, "
+                         f"{v['sponsors']} sponsors, {v['new']} new this quarter, {v['biosimilar']} biosimilar"
+                         for v in tas.values() if v["trials"])
+    acct_lines = "\n".join(f"- #{a['rank']} {a['name']} ({a['kind']}; {a['trials']} trials; CRO fit "
+                           f"{a['cro_score']}, CDMO fit {a['cdmo_score']}; top areas "
+                           f"{', '.join(list(a['tas'])[:2])})" for a in accounts[:12])
     prompt = (
-        f"You summarise what working scientists and lab buyers are saying, for {config.BUSINESS_DESCRIPTION}.\n"
-        f"Region: {region_label}. Using ONLY the posts below, give the recurring complaints or "
-        "praise (service, pricing, downtime, software, procurement, sales behaviour, products). "
-        "Do not invent anything.\n"
+        f"You are the strategy analyst for {config.BUSINESS_DESCRIPTION}. Write the weekly executive "
+        "summary for its leadership, using ONLY the data below (live registry counts of active "
+        "industry-sponsored trials with APMEA sites, a ranked account list, and recent news). Be "
+        "concrete and name therapy areas and companies. Do not invent numbers.\n"
+        'Return JSON only: {"read": "3-5 sentences", "priorities": ["3-4 short, specific '
+        'portfolio or account priorities"], "watch": "the one thing to watch next"}\n\n'
+        f"Totals: {kpis}\n\nTherapy areas:\n{ta_lines}\n\nTop-ranked accounts:\n{acct_lines}\n\n"
+        f"Recent news:\n{_lines(news, 25)}\n\nRegistry signals:\n{signals or '- none'}")
+    out = _clean_brief(call(prompt, 1500), ("priorities",))
+    if out is not None:
+        out["priorities"] = [str(p)[:300] for p in (out.get("priorities") or [])][:4]
+    return out
+
+
+def write_ta_brief(label, summary, molecules, news):
+    mol_lines = "\n".join(f"- {m['name']} ({m['modality']}, {m['phase_label']}, "
+                          f"{', '.join(n for n, _ in m['sponsors'][:2])}, {m['kind']})"
+                          for m in molecules[:30])
+    prompt = (
+        f"You are a portfolio analyst for {config.BUSINESS_DESCRIPTION}.\n"
+        f"Therapy area: {label}. Using ONLY the live registry data and news below, say what is "
+        "happening in this area across APMEA: which modalities and sponsors are driving it, where "
+        "trials are concentrated, how much is late-stage, and what that means for clinical-research "
+        "and development/manufacturing demand. Name molecules and companies. Do not invent facts.\n"
+        f"Return JSON only: {_brief_shape()}\n\n"
+        f"Summary: trials {summary['trials']}, molecules {summary['molecules']}, sponsors "
+        f"{summary['sponsors']}, new this quarter {summary['new']}, biosimilar {summary['biosimilar']}, "
+        f"phase mix {summary['phase_mix']}, modality mix {summary['modality_mix']}, regions "
+        f"{summary['regions']}, top sponsors {[s[0] for s in summary['top_sponsors'][:8]]}\n\n"
+        f"Most advanced molecules:\n{mol_lines}\n\nRelated news:\n{_lines(news, 12)}")
+    return _clean_brief(call(prompt, 1300))
+
+
+def write_account_angles(accounts):
+    """One call: a short targeting angle for each top account."""
+    if not accounts:
+        return {}
+    rows = []
+    for i, a in enumerate(accounts):
+        mols = ", ".join(f"{m['name']} ({m['modality']}, P{m['phase']:g})" for m in a["top_molecules"][:5])
+        rows.append(f"[{i}] {a['name']} | {a['kind']} | {a['trials']} active trials | countries "
+                    f"{', '.join(a['countries'][:6])} | areas {', '.join(list(a['tas'])[:3])} | "
+                    f"multi-regional share {a['mrct_share']:.0%} | rivals seen as collaborators: "
+                    f"{', '.join(p for p, _ in a['partners']) or 'none'} | lead molecules: {mols}")
+    prompt = (
+        f"You advise the leadership of {config.BUSINESS_DESCRIPTION} on which biopharma accounts to "
+        "prioritise. For each account below, write ONE sentence (max 30 words) on the most "
+        "promising angle: clinical research (CRO), development & manufacturing (CDMO), or both, "
+        "and why, based ONLY on the data given. Do not invent facts.\n"
+        'Return JSON only: {"angles": [{"i": 0, "service": "CRO|CDMO|Both", "angle": "..."}]}\n\n'
+        + "\n".join(rows))
+    data = call(prompt, 2000)
+    out = {}
+    if isinstance(data, dict):
+        for row in data.get("angles", []) or []:
+            if isinstance(row, dict) and isinstance(row.get("i"), int) and 0 <= row["i"] < len(accounts):
+                out[accounts[row["i"]]["slug"]] = {
+                    "service": str(row.get("service", ""))[:8],
+                    "angle": str(row.get("angle", ""))[:260]}
+    return out
+
+
+def write_biosimilar_brief(rows):
+    lines = "\n".join(f"- {b['reference']}: {b['developers']} developers, {b['trials']} trials, "
+                      f"max phase {b['max_phase']:g}, developers: "
+                      f"{', '.join(d['name'] for d in b['devs'][:6])}" for b in rows[:25])
+    prompt = (
+        f"You are a biosimilars analyst for {config.BUSINESS_DESCRIPTION}. Using ONLY the live registry "
+        "data below (active biosimilar trials with APMEA sites), say which reference biologics are "
+        "most crowded, which developers lead, and what that means for clinical and manufacturing "
+        "demand in the region. Do not invent facts.\n"
+        f"Return JSON only: {_brief_shape()}\n\n{lines}")
+    return _clean_brief(call(prompt, 1200))
+
+
+def write_market_brief(news, rivals):
+    rival_lines = "\n".join(f"- {r.get('rival', '')}: {r.get('title', '')}" for r in rivals[:25])
+    prompt = (
+        f"You are a market analyst for {config.BUSINESS_DESCRIPTION}. Using ONLY the stories below, "
+        "summarise what is moving in the APMEA CDMO and CRO market: competitor moves, capacity, "
+        "deals, policy (e.g. BIOSECURE, localisation). Name companies. Do not invent facts.\n"
+        f"Return JSON only: {_brief_shape()}\n\nCompetitor stories:\n{rival_lines or '- none'}\n\n"
+        f"Industry stories:\n{_lines(news, 30)}")
+    return _clean_brief(call(prompt, 1300))
+
+
+def write_voice_brief(posts, comments=()):
+    """Comments arrive in memory only and are never stored (as in the GLP-1 tracker)."""
+    listing = "\n".join(f"- {p.get('source', '')}: {p.get('title', '')} - {p.get('summary', '')[:160]}"
+                        for p in posts[:50])
+    if comments:
+        listing += "\n\nViewer comments under industry videos:\n" + "\n".join(
+            f"- on '{c['video'][:60]}': {c['text'][:200]}" for c in list(comments)[:60])
+    prompt = (
+        "Summarise what people working in clinical research, biotech and pharma manufacturing are "
+        f"saying about CROs, CDMOs and sponsors, for {config.BUSINESS_DESCRIPTION}. Using ONLY the "
+        "posts below, give the recurring pain points and praise (service, turnover, budgets, "
+        "timelines, quality, communication). Do not invent anything.\n"
         'Return JSON only: {"read": "2-3 sentences", "themes": ["short theme", "..."]}\n\n' + listing)
     data = call(prompt, 800)
     if not isinstance(data, dict) or not data.get("read"):
         return None
     return {"read": str(data["read"])[:800],
-            "themes": [str(t)[:120] for t in (data.get("themes") or [])][:5]}
+            "themes": [str(t)[:120] for t in (data.get("themes") or [])][:6]}

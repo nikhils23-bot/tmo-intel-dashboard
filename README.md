@@ -1,51 +1,65 @@
-# Life Science Tools Desk: APMEA
+# APMEA Biopharma Services Desk (build 2026-12-05.b3)
 
-A weekly competitive-intelligence dashboard for the life-science tools industry,
-focused on Asia Pacific, the Middle East and Africa. It is a Flask app that runs
-on Render.
+A weekly dashboard for the leadership of a CDMO / CRO business in Asia Pacific,
+the Middle East and Africa. Flask app on Render.
+
+## Tabs (each has its own link)
+
+| Tab | Address | What it shows |
+|---|---|---|
+| Overview | `/` | Headline numbers, executive read, therapy area x region heat map, top 10 target accounts, new molecules, competitor moves |
+| Therapy areas | `/therapy-areas`, `/therapy-areas/oncology?region=china` | Trials, molecules, sponsors, phase and modality mix, read per area |
+| Molecules | `/molecules` | Every lead molecule, filterable by area, region, phase, modality, innovator / biosimilar |
+| Target accounts | `/accounts`, `/accounts/<name>` | Sponsors ranked for CRO fit and CDMO fit, with the score breakdown, molecules, trials and news |
+| Catalysts | `/catalysts` | Phase 2/3 readouts with APMEA sites due in the next 3-18 months |
+| Biosimilars | `/biosimilars` | Reference biologics, how many developers chase each, and Canadian registrations |
+| Approvals & quality | `/approvals` | New US approvals (NDA/BLA/ANDA) for APMEA accounts; US recalls by APMEA firms |
+| Markets | `/markets` | Per country: trials, phase 3, sponsors, population, health spend, UHC index |
+| CDMO & CRO market | `/market` | Rival moves, SEC filers naming APMEA providers, brand attention, deal terms, news |
+| Voice | `/voice` | Reddit posts and YouTube industry videos (comments read, never stored) |
+| Sources | `/sources` | Live connector status, registry coverage by country, dead news sources, model |
+
+## Data (all fetched live every scan; nothing hand-maintained)
+
+The same sources as the GLP-1 tracker, turned to the CDMO / CRO question:
+
+- **ClinicalTrials.gov v2**: active industry phase 1-3 trials with APMEA sites, incl. primary completion dates
+- **openFDA**: Drugs@FDA approvals, NDC directory listings, FAERS report volume, drug recalls
+- **SEC EDGAR full-text search**: US filers naming APMEA CDMOs/CROs (needs `SEC_USER_AGENT`)
+- **PubMed (NCBI E-utilities)**: papers in the last 12 months per molecule
+- **Health Canada Drug Product Database**: registrations per biosimilar reference molecule
+- **Wikimedia pageviews**: brand attention for Thermo Fisher brands and rivals
+- **World Bank** and **WHO Global Health Observatory**: population, health spend, UHC index
+- **YouTube Data API**: industry videos and viewer comments (comment text never stored)
+- **Google News RSS** and trade feeds: news, rival and account searches, deal terms parsed from headlines
+- **Reddit RSS**: practitioner posts
+- **Gemini**: briefs, account angles, vocabulary learning, post screening
+
+Not used: Drugs.com (off in the GLP-1 tracker too; patient ratings do not bear on CDMO/CRO decisions).
 
 ## Files
 
-| File | What it is |
-|---|---|
-| `config.py` | Every list: regions, segments, publications, competitors, themes, name traps. **The only file to edit.** |
-| `lens.py` | Relevance scoring and region/segment routing. No network. |
-| `test_lens.py` | 159 regression cases. Run `python test_lens.py` before every upload. |
-| `collectors.py` | Runs a scan and saves `data.json`. |
-| `streams.py` | Competitor searches, Reddit, YouTube. |
-| `brain.py` | Every Gemini call. |
-| `app.py` | Pages, diagnostics, scan lock. |
-| `templates/` | `base.html`, `home.html`, `view.html`, `sources.html` |
-| `static/` | `style.css` |
-| `requirements.txt`, `render.yaml` | Deployment. |
+All files can sit at the top level of the repository (no folders needed):
+`config.py`, `lens.py`, `portfolio.py`, `trials.py`, `registries.py`, `collectors.py`, `streams.py`,
+`brain.py`, `app.py`, `test_lens.py`, 14 `.html` templates, `style.css`,
+`requirements.txt`, `render.yaml`. Only `config.py` should ever need editing.
+Run `python test_lens.py` before each upload.
 
-If GitHub's uploader flattens the `templates` and `static` folders, the app
-still works.
+## Environment variables (Render)
 
-## Environment variables (Render → Environment)
-
-`GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `SCAN_PASSWORD`, `PYTHON_VERSION=3.12.4`.
-Optional: `AUTO_SCAN=0` stops the automatic scan after a restart;
-`DATA_FILE` moves the data file to a mounted disk.
-
-Never put a key in any file in this repository.
-
-## After deploying, open in order
-
-`/debug` → `/features` (all stamps must match) → `/test-ai` → `/` (Run scan
-now) → `/scan` → `/sources`.
-
-## Weekly scan
-
-On cron-job.org, schedule `GET https://YOUR-LINK.onrender.com/refresh?key=YOUR-SCAN-PASSWORD`
-for Monday 08:00.
+Required: `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `SCAN_PASSWORD`, `PYTHON_VERSION=3.12.4`.
+Needed for SEC EDGAR: `SEC_USER_AGENT` = your name and email (SEC policy).
+Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 
 ## Known limits
 
-- Direct feed addresses in `DIRECT_FEEDS` could not be checked during the
-  build. The first scan's `/sources` page is the real check; delete the dead
-  lines.
-- English-language China coverage is thin. Chinese-language sources are out of
-  scope for this version.
-- Practitioner posts are mostly US- and Europe-based, so APMEA voice panels are
-  often thin.
+- Trials registered only in China's CDE registry or India's CTRI are not in ClinicalTrials.gov,
+  so domestic China and India programmes (especially biosimilars) are undercounted.
+- Modality is inferred from drug names (-mab, -tide, -vedotin...). Code-named drugs fall back
+  to the registry's drug or biological type.
+- Account scores rank sponsors against each other. They cannot see existing contracts.
+- Direct RSS feeds in `DIRECT_FEEDS` are unverified; `/sources` shows which work.
+- Registry names are matched to accounts by cleaned company name, so a subsidiary filing under
+  another name (e.g. a US arm) can be missed. FAERS volume is a use proxy, not a safety rate.
+- Drugs@FDA covers CDER products; vaccines and cell and gene therapies (CBER) are not in it.
+- World Bank figures lag 2-3 years and do not cover Taiwan.

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Molecules · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Molecules</h1>
+  <p class="muted">The lead investigational molecule of each active APMEA trial, rolled up across trials. {{ total|num }} match the filters.</p>
+</div></section>
+
+<form class="filters" method="get">
+  <label>Therapy area <select name="ta"><option value="">All</option>
+    {% for t in TAS %}<option value="{{ t.key }}" {% if f.ta == t.key %}selected{% endif %}>{{ t.label }}</option>{% endfor %}</select></label>
+  <label>Region <select name="region"><option value="">All APMEA</option>
+    {% for r in REGIONS %}<option value="{{ r.key }}" {% if f.region == r.key %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></label>
+  <label>Phase at least <select name="phase"><option value="">Any</option>
+    {% for v, lab in [('1','Phase 1'),('2','Phase 2'),('3','Phase 3')] %}<option value="{{ v }}" {% if f.phase == v %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select></label>
+  <label>Modality <select name="modality"><option value="">All</option>
+    {% for mk, ml in MOD_LABEL.items() %}<option value="{{ mk }}" {% if f.modality == mk %}selected{% endif %}>{{ ml }}</option>{% endfor %}</select></label>
+  <label>Type <select name="kind"><option value="">All</option>
+    {% for v, lab in [('innovator','Innovator'),('biosimilar','Biosimilar'),('generic','Generic / BE')] %}<option value="{{ v }}" {% if f.kind == v %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select></label>
+  <label>Search <input name="q" value="{{ f.q }}" placeholder="molecule or sponsor"></label>
+  <button type="submit">Apply</button> <a class="small" href="{{ url_for('molecules') }}">Clear</a>
+</form>
+
+<section class="panel">
+  {% if not rows %}<p class="muted">No molecules match.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Molecule</th><th>Modality</th><th>Most advanced phase</th><th>Therapy areas</th><th>Sponsor</th><th>Innovator or biosimilar</th><th>APMEA regions</th><th>PubMed papers (12 months)</th><th>Active trials</th></tr>
+    {% for m in rows %}
+    <tr><td><b>{{ m.name }}</b>{% if m.new %} <span class="chip">new</span>{% endif %}</td>
+      <td>{{ MOD_LABEL[m.modality] }}</td><td>{{ m.phase_label }}</td>
+      <td class="small">{{ m.tas|labels(TA_LABEL)|join(', ') }}</td>
+      <td>{% for name, slug in m.sponsors[:3] %}<a href="{{ url_for('account', slug=slug) }}">{{ name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ 'Biosimilar of ' ~ m.reference if m.kind == 'biosimilar' and m.reference else m.kind|capitalize }}</td>
+      <td class="small">{{ m.regions|labels(REGION_LABEL)|join(', ') }}</td>
+      <td>{% if m.pubmed is defined %}<a class="src" href="https://pubmed.ncbi.nlm.nih.gov/?term=%22{{ m.name|urlencode }}%22%5Btiab%5D" target="_blank" rel="noopener">{{ m.pubmed }}</a>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{% for n in m.ncts[:2] %}<a class="src" href="https://clinicaltrials.gov/study/{{ n }}" target="_blank" rel="noopener">{{ n }}</a> {% endfor %}{% if m.trials > 2 %}<span class="muted small">+{{ m.trials - 2 }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% if pages > 1 %}<p class="pager">{% if page > 1 %}<a href="{{ qs(page=page-1) }}">← Previous</a>{% endif %} Page {{ page }} of {{ pages }} {% if page < pages %}<a href="{{ qs(page=page+1) }}">Next →</a>{% endif %}</p>{% endif %}
+  {% endif %}
+  <p class="muted small">"New" means the molecule's first trial with APMEA sites was posted in the last 12 months. Modality is inferred from the drug's name and type (e.g. -mab, -tide, -vedotin), so codes such as HRS-1234 fall back to the registry's drug or biological type.
+  PubMed papers are counted for the {{ 40 }} most advanced molecules only (a dash means not counted); a high count means active scientific attention.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Approvals & quality · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Approvals &amp; quality</h1>
+  <p class="muted">US regulatory signals from openFDA. A first US approval means commercial supply has to be validated and scaled, which is CDMO demand.
+  A recall points to a quality gap that a sponsor may outsource to close.</p>
+</div></section>
+
+<div class="switcher">
+  <a class="{% if f.scope != 'apmea' %}on{% endif %}" href="{{ qs(scope=None) }}">All new NDA/BLA approvals + APMEA accounts</a>
+  <a class="{% if f.scope == 'apmea' %}on{% endif %}" href="{{ qs(scope='apmea') }}">APMEA accounts only</a>
+  {% for t in ['NDA', 'BLA', 'ANDA'] %}<a class="{% if f.type == t %}on{% endif %}" href="{{ qs(type=t) }}">{{ t }}</a>{% endfor %}
+  {% if f.type %}<a href="{{ qs(type=None) }}">All types</a>{% endif %}
+</div>
+
+<div class="two">
+<section class="panel">
+  <h2>Original US approvals, last 18 months <span class="muted">({{ total|num }})</span></h2>
+  {% if not rows %}<p class="muted">None in the last scan.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Approval date</th><th>Sponsor (as filed)</th><th>APMEA account</th><th>Brand</th><th>Active ingredient</th><th>Application</th></tr>
+    {% for r in rows %}
+    <tr><td>{{ r.date }}</td><td class="small">{{ r.sponsor }}</td>
+      <td>{% if r.account_slug %}<a href="{{ url_for('account', slug=r.account_slug) }}">{{ r.account_name }}</a>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{{ r.brand }}</td><td class="small">{{ r.ingredient }}</td>
+      <td><a class="src" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.app }}</a></td></tr>
+    {% endfor %}
+  </table></div>{% endif %}
+  <p class="muted small">Drugs@FDA covers drugs and the therapeutic biologics CDER regulates (most antibodies and biosimilars). Vaccines and cell and gene therapies (CBER) are not in it.</p>
+</section>
+
+<div>
+  <section class="panel">
+    <h2>APMEA accounts with the most new US generic approvals (ANDA)</h2>
+    {% if anda %}<table class="tbl"><tr><th>Account</th><th>ANDA approvals (18 mo)</th></tr>
+      {% for name, n in anda %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">None matched.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>US drug recalls by APMEA firms, last 12 months <span class="muted">({{ recall_total }})</span></h2>
+    <div class="switcher small">
+      <a class="{% if not f.region %}on{% endif %}" href="{{ qs(region=None) }}">All APMEA</a>
+      {% for r in REGIONS %}<a class="{% if f.region == r.key %}on{% endif %}" href="{{ qs(region=r.key) }}">{{ r.short }}</a>{% endfor %}
+    </div>
+    {% if firms %}<p class="small"><b>Most recalls:</b> {% for fm, n in firms %}{{ fm }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  </section>
+</div>
+</div>
+
+<section class="panel">
+  <h2>Recall detail</h2>
+  {% if not recalls %}<p class="muted">No recalls by APMEA firms in the last scan.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Report date</th><th>Firm</th><th>Country</th><th>Class</th><th>Product</th><th>Reason</th></tr>
+    {% for r in recalls %}
+    <tr><td>{{ r.date }}</td>
+      <td>{% if r.account_slug %}<a href="{{ url_for('account', slug=r.account_slug) }}">{{ r.firm }}</a>{% else %}{{ r.firm }}{% endif %}</td>
+      <td>{{ r.country|replace('Korea, Republic of', 'South Korea') }}</td><td>{{ r.classification }}</td>
+      <td class="small">{{ r.product }}</td><td class="small">{{ r.reason }}</td></tr>
+    {% endfor %}
+  </table></div>{% endif %}
+  <p class="muted small">Class I is the most serious (reasonable chance of serious harm); Class III the least.</p>
+</section>
+{% endblock %}

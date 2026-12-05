@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}CDMO & CRO market · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>CDMO &amp; CRO market</h1>
+  <p class="muted">Rival moves, deals, capacity and policy from the last 30 days of trade press and news.</p>
+</div></section>
+
+{% set b = briefs.market %}
+<section class="theread"><h2 class="kicker">The read</h2>
+  {% if b %}<p class="lede">{{ b.read }}</p>
+    {% if b.implications %}<ul>{% for i in b.implications %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+    {% if b.watch %}<p class="watch"><b>Watch next:</b> {{ b.watch }}</p>{% endif %}
+  {% else %}<p class="muted">Written at the end of each scan.</p>{% endif %}
+</section>
+
+{% if counts %}<p class="small"><b>Rival stories this month:</b> {% for name, n in counts %}<span class="chip ghost">{{ name }} {{ n }}</span>{% endfor %}</p>{% endif %}
+
+<div class="two">
+  {% for kind, label in [('CDMO', 'CDMO rivals'), ('CRO', 'CRO rivals')] %}
+  <section class="panel"><h2>{{ label }}</h2>
+    <ul class="compact">
+    {% for r in by_kind[kind] %}
+      <li><span class="rival">{{ r.rival }}</span> <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a>
+        <div class="meta">{{ r.source }} · {{ r.published|date }}{% for g in r.regions if g != 'global' %} <span class="chip ghost">{{ REGION_LABEL[g] }}</span>{% endfor %}</div></li>
+    {% else %}<li class="muted">No stories this month.</li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+
+<div class="two">
+<section class="panel">
+  <h2>Who depends on APMEA providers: SEC filings naming them (12 months)</h2>
+  {% set live = edgar|selectattr('total')|list %}
+  {% if not edgar %}<p class="muted">SEC EDGAR is off until SEC_USER_AGENT is set in Render (see Sources).</p>
+  {% elif not live %}<p class="muted">No filings matched in the last scan.</p>{% endif %}
+  {% for e in live %}
+    <details><summary><b>{{ e.query }}</b>: {{ e.total }} filings{% if e.filers %}; {{ e.filers|length }} filer{{ 's' if e.filers|length != 1 }} shown{% endif %}</summary>
+      <ul class="compact">{% for fl in e.filers %}<li>{% if fl.link %}<a href="{{ fl.link }}" target="_blank" rel="noopener">{{ fl.name }}</a>{% else %}{{ fl.name }}{% endif %}
+        <span class="meta">{{ fl.forms|join(', ') }} · latest {{ fl.latest }}</span></li>{% endfor %}</ul></details>
+  {% endfor %}
+  <p class="muted small">US-listed companies that name an APMEA CDMO or CRO in a 10-K, 10-Q, 8-K, 20-F or S-1, usually as a supplier or a BIOSECURE risk. Each is a possible switching conversation.</p>
+</section>
+<section class="panel">
+  <h2>Brand attention: Wikipedia pageviews (last 30 days)</h2>
+  {% if wiki %}{% set top = wiki|map(attribute='last30')|max %}
+  {% for w in wiki %}
+    <div class="bar-row"><span class="bar-label"><a href="{{ w.url }}" target="_blank" rel="noopener">{{ w.name }}</a> <span class="muted">{{ w.group }}</span></span>
+      <span class="bar"><span style="width: {{ (100 * w.last30 / [top, 1]|max)|round(1) }}%"></span></span>
+      <span class="bar-n">{{ w.last30|num }}{% if w.prev30 %} <span class="muted small">{{ '%+d'|format(((w.last30 - w.prev30) * 100 / w.prev30)|round|int) }}%</span>{% endif %}</span></div>
+  {% endfor %}
+  <p class="muted small">Percentage = change against the 30 days before. A spike usually means news (a deal, a plant, a BIOSECURE headline).</p>
+  {% else %}<p class="muted">No pageview data in the last scan.</p>{% endif %}
+</section>
+</div>
+
+{% if deals %}
+<section class="panel"><h2>Deal terms parsed from news</h2>
+  <div class="grid-scroll"><table class="tbl"><tr><th>Date</th><th>Headline</th><th>Upfront (US$ m)</th><th>Largest stated value (US$ m)</th><th>Regions named</th></tr>
+  {% for d in deals %}<tr><td>{{ d.published|date }}</td><td><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.title }}</a><div class="meta">{{ d.source }}</div></td>
+    <td>{{ '{:,.0f}'.format(d.upfront) if d.upfront is not none else '-' }}</td><td>{{ '{:,.0f}'.format(d.total) }}</td>
+    <td class="small">{{ (d.regions|reject('equalto', 'global')|list)|labels(REGION_LABEL)|join(', ') or '-' }}</td></tr>{% endfor %}
+  </table></div>
+  <p class="muted small">Read from headlines and summaries by a rule, so check the article: "largest stated value" is usually the total including milestones.</p>
+</section>
+{% endif %}
+
+{% if subject %}
+<section class="panel"><h2>Thermo Fisher Pharma Services (Patheon, PPD) in the news</h2><ul class="compact">
+{% for s in subject %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a><div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}
+</ul></section>
+{% endif %}
+
+<section class="panel">
+  <h2>Industry signal <span class="muted">({{ news_total }})</span></h2>
+  <div class="switcher">
+    <a class="{% if not f.topic %}on{% endif %}" href="{{ qs(topic=None) }}">All topics</a>
+    {% for t in TOPICS %}<a class="{% if f.topic == t.key %}on{% endif %}" href="{{ qs(topic=t.key) }}">{{ t.label }}</a>{% endfor %}
+  </div>
+  <div class="switcher small">
+    <a class="{% if not f.region %}on{% endif %}" href="{{ qs(region=None) }}">All regions</a>
+    {% for r in REGIONS %}<a class="{% if f.region == r.key %}on{% endif %}" href="{{ qs(region=r.key) }}">{{ r.label }}</a>{% endfor %}
+    <a class="{% if f.region == 'global' %}on{% endif %}" href="{{ qs(region='global') }}">No APMEA market named</a>
+  </div>
+  <ol class="stories">
+  {% for s in news %}
+    <li><a class="headline" href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a>
+      <div class="meta">{{ s.source or 'unknown source' }} · {{ s.published|date }}
+        {% for g in s.regions if g != 'global' %}<span class="chip ghost">{{ REGION_LABEL[g] }}</span>{% endfor %}</div>
+      {% if s.summary %}<p class="sum">{{ s.summary[:240] }}{% if s.summary|length > 240 %}…{% endif %}</p>{% endif %}
+      <div class="tags"><span class="tag score">score {{ s.score }}</span>{% for w in s.why %}<span class="tag">{{ w }}</span>{% endfor %}</div></li>
+  {% else %}<li class="muted">No stories match.</li>{% endfor %}
+  </ol>
+</section>
+{% endblock %}

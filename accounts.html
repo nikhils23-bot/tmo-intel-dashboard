@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Target accounts · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Target accounts</h1>
+  <p class="muted">Every industry sponsor with at least two active APMEA trials, ranked for clinical-research (CRO) fit and
+  development &amp; manufacturing (CDMO) fit. {{ total|num }} match the filters.</p>
+</div></section>
+
+<details class="panel explainer">
+  <summary><b>How the scores work</b> (all from live registry data; weights are in config.py)</summary>
+  <div class="two">
+    <div><h3>CRO fit (0–100)</h3><ul class="small">
+      <li>Active APMEA trials, log-scaled: {{ (CRO_W.activity * 100)|int }}%</li>
+      <li>Trials first posted in the last 12 months: {{ (CRO_W.momentum * 100)|int }}%</li>
+      <li>Share of trials in phase 2 or 3: {{ (CRO_W.late_phase * 100)|int }}%</li>
+      <li>Number of APMEA countries used: {{ (CRO_W.footprint * 100)|int }}%</li>
+      <li>Outsourcing headroom (lower for global key accounts on global deals): {{ (CRO_W.outsourcing * 100)|int }}%</li></ul></div>
+    <div><h3>CDMO fit (0–100)</h3><ul class="small">
+      <li>Distinct molecules in phase 2 or 3: {{ (CDMO_W.late_molecules * 100)|int }}%</li>
+      <li>Modality fit with CDMO capabilities: {{ (CDMO_W.modality_fit * 100)|int }}%</li>
+      <li>New molecules in the last 12 months: {{ (CDMO_W.new_molecules * 100)|int }}%</li>
+      <li>Outsourcing headroom: {{ (CDMO_W.outsourcing * 100)|int }}%</li>
+      <li>Share of trials also run in the US or Europe (needs global-grade supply): {{ (CDMO_W.global_reach * 100)|int }}%</li></ul></div>
+  </div>
+  <p class="small muted">Priority is the average of the two. Scores rank accounts against each other; they do not say whether an account already works with us.
+  Rivals named as trial collaborators are shown on each account page.</p>
+</details>
+
+<form class="filters" method="get">
+  <label>Region <select name="region"><option value="">All APMEA</option>
+    {% for r in REGIONS %}<option value="{{ r.key }}" {% if f.region == r.key %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></label>
+  <label>Therapy area <select name="ta"><option value="">All</option>
+    {% for t in TAS %}<option value="{{ t.key }}" {% if f.ta == t.key %}selected{% endif %}>{{ t.label }}</option>{% endfor %}</select></label>
+  <label>Type <select name="kind"><option value="">All</option>
+    {% for v in ['Innovator', 'Innovator + biosimilar', 'Biosimilar developer'] %}<option {% if f.kind == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Segment <select name="segment">
+    <option value="">All sponsors</option>
+    <option value="regional" {% if f.segment == 'regional' %}selected{% endif %}>Excluding global key accounts</option>
+    <option value="global" {% if f.segment == 'global' %}selected{% endif %}>Global key accounts only</option></select></label>
+  <label>Sort by <select name="sort">
+    {% for v, lab in [('','Priority'),('cro','CRO fit'),('cdmo','CDMO fit'),('trials','Active trials')] %}<option value="{{ v }}" {% if f.sort == v %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select></label>
+  <label>Search <input name="q" value="{{ f.q }}" placeholder="sponsor name"></label>
+  <button type="submit">Apply</button> <a class="small" href="{{ url_for('accounts') }}">Clear</a>
+</form>
+
+<section class="panel">
+  {% if not rows %}<p class="muted">No accounts match.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl accounts">
+    <tr><th>Overall rank</th><th>Account</th><th>Active APMEA trials{% if f.region %} (all regions){% endif %}</th>
+      {% if f.region %}<th>Trials in {{ REGION_LABEL[f.region] }}</th>{% endif %}
+      <th>Phase 2/3 molecules</th><th>Trials first posted in last 12 months</th><th>New US approvals (18 months)</th><th>Main therapy areas</th>
+      <th>CRO fit (0–100)</th><th>CDMO fit (0–100)</th><th>Priority (average)</th></tr>
+    {% for a in rows %}
+    <tr><td>{{ a.rank }}</td>
+      <td><a href="{{ url_for('account', slug=a.slug) }}"><b>{{ a.name }}</b></a>
+        <div class="meta">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}{% if a.partners %} · rivals seen: {{ a.partners|map('first')|join(', ') }}{% endif %}</div>
+        {% set ang = (briefs.angles or {}).get(a.slug) %}{% if ang %}<div class="angle"><b>{{ ang.service }}:</b> {{ ang.angle }}</div>{% endif %}</td>
+      <td>{{ a.trials }}</td>
+      {% if f.region %}<td>{{ a.regions.get(f.region, 0) }}</td>{% endif %}
+      <td>{{ a.late_molecules }}</td><td>{{ a.new_trials }}</td><td>{{ a.us_approvals if a.us_approvals is defined else '-' }}</td>
+      <td class="small">{% for t, n in a.tas.items() %}{% if loop.index <= 2 %}{{ TA_LABEL[t] }} ({{ n }}){% if loop.index < 2 and not loop.last %}, {% endif %}{% endif %}{% endfor %}</td>
+      <td>{{ a.cro_score }}</td><td>{{ a.cdmo_score }}</td><td><b>{{ a.score }}</b></td></tr>
+    {% endfor %}
+  </table></div>
+  {% if pages > 1 %}<p class="pager">{% if page > 1 %}<a href="{{ qs(page=page-1) }}">← Previous</a>{% endif %} Page {{ page }} of {{ pages }} {% if page < pages %}<a href="{{ qs(page=page+1) }}">Next →</a>{% endif %}</p>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

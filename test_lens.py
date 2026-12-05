@@ -1,279 +1,374 @@
 """
-test_lens.py: regression cases for lens.py.
+test_lens.py: regression cases for lens.py and portfolio.py.
 
-Run by hand before every release:   python test_lens.py
+Run by hand before every upload:   python test_lens.py
 The app never imports this file.
 """
 
+import datetime as dt
 import sys
 
 import config
 import lens
+import portfolio
 
-BUILD = "2026-10-31.b1"
+BUILD = "2026-12-05.b3"
 
-# ---------------------------------------------------------------------------
-# Relevance: (title, source, kind, expected_keep)
-# ---------------------------------------------------------------------------
-RELEVANCE = [
-    # Should keep
-    ("Samsung Biologics breaks ground on fifth plant in Incheon", "Reuters", "search", True),
-    ("Agilent launches new LC-MS system for biopharma QC labs", "GenomeWeb", "search", True),
-    ("Illumina cuts guidance as China export controls bite", "Fierce Biotech", "search", True),
-    ("India unveils BioE3 policy to boost biomanufacturing", "Economic Times", "search", True),
-    ("NIH indirect cost cap hits university labs as research funding cuts deepen", "STAT", "search", True),
-    ("Cytiva expands single-use bioreactor capacity in Singapore", "BioProcess International", "search", True),
-    ("Waters Corporation reports Q3 revenue growth in chromatography", "Reuters", "search", True),
-    ("WuXi AppTec sells US operations amid BIOSECURE Act pressure", "Endpoints News", "search", True),
-    ("Saudi Arabia opens national genome centre with new sequencing capacity", "Zawya", "general", True),
-    ("Merck KGaA to acquire Bio-Techne in $11.3 billion deal", "Reuters", "search", True),
-    ("Thermo Fisher opens bioprocessing design centre in Hyderabad", "Express Pharma", "search", True),
-    ("China volume-based procurement squeezes immunoassay prices", "360Dx", "search", True),
-    ("Syngene wins biologics manufacturing agreement with US pharma", "Pharmabiz", "search", True),
-    ("Mindray expands IVD manufacturing in Türkiye", "Daily Sabah", "general", True),
-    ("Sartorius warns of slower bioprocessing demand recovery", "Reuters", "search", True),
-    ("Tariffs on lab instruments raise costs for Indian CROs", "Mint", "search", True),
-    ("Oxford Nanopore launches new long-read sequencer", "GenomeWeb", "specialist", True),
-    ("Researchers develop new assay for sepsis", "360Dx", "specialist", True),
-    ("Qiagen completes acquisition of Parse Biosciences", "GenomeWeb", "search", True),
-    ("Lonza commissions new fill-finish site", "Contract Pharma", "specialist", True),
-    ("Korean CDMO wins tech transfer for biosimilar", "Korea Biomedical Review", "specialist", True),
-    ("Africa CDC pushes local vaccine manufacturing", "Health Policy Watch", "specialist", True),
-    ("Avantor restructuring includes job cuts at lab supply unit", "BioPharma Dive", "search", True),
-    ("FDA issues warning letter to Indian API plant after inspection", "Fierce Pharma", "search", True),
-    ("Siemens Healthineers launches immunoassay analyser in Asia", "MedTech Dive", "search", True),
-    # Should reject
-    ("Vanguard Group raises stake in Agilent Technologies", "MarketBeat", "search", False),
-    ("Mass Spectrometry Market Size to Reach $9 Billion by 2032, CAGR 7%", "openPR", "search", False),
-    ("Top 10 best stocks to buy in life sciences", "Motley Fool", "search", False),
-    ("Bruker shares jump after analyst price target hike", "Investing.com", "search", False),
-    ("How to become a lab technician: salary and career advice", "Indeed", "search", False),
-    ("Wastewater surveillance finds virus in coastal waters", "Local News", "search", False),
-    ("Michael Jordan opens restaurant in Dubai", "Gulf News", "general", False),
-    ("Weight loss tips: home remedies that work", "Health Site", "search", False),
-    ("Lewis Hamilton wins in Abu Dhabi", "BBC", "search", False),
-    ("Roast turkey recipe for Thanksgiving", "Food Blog", "search", False),
-    ("Danaher stock forecast: buy rating from analysts", "Zacks", "search", False),
-    ("Webinar: improving lab culture", "Labmate Online", "specialist", False),
+# --- Therapy area: (conditions, title, expected) ----------------------------
+TA = [
+    (["Non-small Cell Lung Cancer"], "", "oncology"),
+    (["Diffuse Large B-cell Lymphoma"], "", "oncology"),
+    (["Multiple Myeloma"], "", "oncology"),
+    (["HER2-positive Breast Cancer"], "", "oncology"),
+    (["Hepatocellular Carcinoma"], "", "oncology"),
+    (["Solid Tumors"], "", "oncology"),
+    (["Type 2 Diabetes Mellitus"], "", "metabolic"),
+    (["Obesity"], "", "metabolic"),
+    (["Overweight or Obesity"], "", "metabolic"),
+    (["MASH"], "", "metabolic"),
+    (["Hypercholesterolemia"], "", "metabolic"),
+    (["Diabetic Macular Edema"], "", "ophthalmology"),
+    (["Neovascular Age-related Macular Degeneration"], "", "ophthalmology"),
+    (["Diabetic Kidney Disease"], "", "cardiorenal"),
+    (["Heart Failure"], "", "cardiorenal"),
+    (["IgA Nephropathy"], "", "cardiorenal"),
+    (["Rheumatoid Arthritis"], "", "immunology"),
+    (["Plaque Psoriasis"], "", "immunology"),
+    (["Atopic Dermatitis"], "", "immunology"),
+    (["Ulcerative Colitis"], "", "immunology"),
+    (["Systemic Lupus Erythematosus"], "", "immunology"),
+    (["Lupus Nephritis"], "", "immunology"),
+    (["Generalized Myasthenia Gravis"], "", "immunology"),
+    (["Asthma"], "", "respiratory"),
+    (["COPD"], "", "respiratory"),
+    (["Alzheimer Disease"], "", "neuroscience"),
+    (["Major Depressive Disorder"], "", "neuroscience"),
+    (["Postoperative Pain"], "", "neuroscience"),
+    (["Diabetic Peripheral Neuropathic Pain"], "", "neuroscience"),
+    (["HIV-1 Infection"], "", "infectious"),
+    (["Chronic Hepatitis B"], "", "infectious"),
+    (["Influenza"], "Quadrivalent influenza vaccine", "infectious"),
+    (["Hemophilia A"], "", "hematology_rare"),
+    (["Sickle Cell Disease"], "", "hematology_rare"),
+    (["Postmenopausal Osteoporosis"], "", "musculoskeletal"),
+    (["Healthy Volunteers"], "PK similarity of HLX14 and Prolia", "musculoskeletal"),
+    (["Healthy"], "Pharmacokinetics of proposed trastuzumab biosimilar", "oncology"),
+    (["Healthy Volunteers"], "Food effect study of ABC-123", "other"),
+]
+
+# --- Modality: (name, type, expected) ---------------------------------------
+MODALITY = [
+    ("Trastuzumab deruxtecan", "DRUG", "adc"),
+    ("Sacituzumab govitecan", "DRUG", "adc"),
+    ("Pembrolizumab", "BIOLOGICAL", "mab"),
+    ("Ivonescimab", "BIOLOGICAL", "mab"),
+    ("Teclistamab", "BIOLOGICAL", "bispecific"),
+    ("Glofitamab", "BIOLOGICAL", "bispecific"),
+    ("Semaglutide", "DRUG", "peptide"),
+    ("Tirzepatide", "DRUG", "peptide"),
+    ("Mazdutide", "DRUG", "peptide"),
+    ("Insulin glargine", "BIOLOGICAL", "protein"),
+    ("Aflibercept", "BIOLOGICAL", "protein"),
+    ("Etanercept", "BIOLOGICAL", "protein"),
+    ("Pegfilgrastim", "BIOLOGICAL", "protein"),
+    ("Epoetin alfa", "BIOLOGICAL", "protein"),
+    ("Osimertinib", "DRUG", "small"),
+    ("Metformin extended release tablets", "DRUG", "small"),
+    ("Atorvastatin", "DRUG", "small"),
+    ("Empagliflozin", "DRUG", "small"),
+    ("Axicabtagene ciloleucel", "BIOLOGICAL", "cell"),
+    ("CAR-T cells targeting BCMA", "BIOLOGICAL", "cell"),
+    ("Onasemnogene abeparvovec", "GENETIC", "gene"),
+    ("AAV gene therapy XYZ", "GENETIC", "gene"),
+    ("Inclisiran", "DRUG", "oligo"),
+    ("Nusinersen", "DRUG", "oligo"),
+    ("Recombinant zoster vaccine", "BIOLOGICAL", "vaccine"),
+    ("HRS-7535", "DRUG", "small"),
+    ("SHR-A1811", "BIOLOGICAL", "biologic"),
+    ("JS001", "", "unknown"),
+]
+
+# --- Programme kind: (title, interventions_text, expected_kind, expected_ref)
+KIND = [
+    ("A Study of HLX02 vs Herceptin in Breast Cancer: equivalence", "HLX02", "biosimilar", "trastuzumab"),
+    ("Proposed biosimilar adalimumab in plaque psoriasis", "BAT-1406", "biosimilar", "adalimumab"),
+    ("PK similarity of CT-P41 and US-licensed Prolia", "CT-P41", "biosimilar", "denosumab"),
+    ("Comparative study of SB15 and Eylea in nAMD", "SB15", "biosimilar", "aflibercept"),
+    ("Biosimilar insulin aspart in type 1 diabetes", "insulin aspart", "biosimilar", "insulin aspart"),
+    ("Bioequivalence of metformin tablets under fasting conditions", "metformin", "generic", None),
+    ("Phase 3 of trastuzumab deruxtecan in HER2-low breast cancer", "trastuzumab deruxtecan", "innovator", None),
+    ("Pembrolizumab plus chemotherapy in NSCLC", "pembrolizumab", "innovator", None),
+    ("A study of SHR-1701 in solid tumours", "SHR-1701", "innovator", None),
+]
+
+# --- Molecule cleaning: (raw, expected_display or None) ---------------------
+MOLECULE = [
+    ("Placebo", None),
+    ("Matching placebo", None),
+    ("Standard of care", None),
+    ("Semaglutide 2.4 mg subcutaneous injection", "Semaglutide"),
+    ("HRS-7535 tablets", "HRS-7535"),
+    ("Tirzepatide (LY3298176)", "Tirzepatide"),
+    ("Ivonescimab Injection", "Ivonescimab"),
+    ("SHR-A1811 for injection", "SHR-A1811"),
+]
+
+# --- Sponsor merging: (a, b) must give the same key -------------------------
+SAME_SPONSOR = [
+    ("Jiangsu HengRui Medicine Co., Ltd.", "Jiangsu Hengrui Pharmaceuticals Co., Ltd."),
+    ("Eli Lilly and Company", "Eli Lilly"),
+    ("Hoffmann-La Roche", "Genentech, Inc."),
+    ("Merck Sharp & Dohme LLC", "MSD"),
+    ("Novo Nordisk A/S", "Novo Nordisk"),
+    ("Akeso", "Akeso, Inc."),
+    ("Innovent Biologics (Suzhou) Co. Ltd.", "Innovent Biologics"),
+    ("BeiGene", "BeOne Medicines"),
+]
+DIFFERENT_SPONSOR = [
+    ("Samsung Bioepis Co., Ltd.", "Celltrion"),
+    ("Biocon Biologics", "Dr. Reddy's Laboratories Limited"),
+    ("Akeso", "Alphamab"),
+]
+GLOBAL_KEY = [("Pfizer", True), ("Eli Lilly and Company", True), ("Merck KGaA, Darmstadt, Germany", True),
+              ("Akeso", False), ("Jiangsu HengRui Medicine Co., Ltd.", False), ("Celltrion", False)]
+
+# --- Phase: (phases, label, number) -----------------------------------------
+PHASE = [
+    (["PHASE3"], "Phase 3", 3), (["PHASE1", "PHASE2"], "Phase 1/2", 2),
+    (["EARLY_PHASE1"], "Early phase 1", 0.5), ([], "Not stated", 0),
+]
+
+# --- Regions from countries -------------------------------------------------
+COUNTRIES = [
+    (["China", "United States"], ["china"], True),
+    (["Korea, Republic of"], ["korea"], False),
+    (["South Korea"], ["korea"], False),
+    (["Türkiye"], ["mea"], False),
+    (["Viet Nam", "Taiwan"], ["sea"], False),
+    (["Australia", "New Zealand", "Japan"], ["japan", "anz"], False),
+    (["India", "Germany"], ["india"], True),
+    (["United States", "Canada"], [], True),
+    (["Saudi Arabia", "Egypt", "South Africa"], ["mea"], False),
+]
+
+# --- News relevance: (title, source, kind, keep) ----------------------------
+NEWS = [
+    ("Samsung Biologics wins $1bn CDMO contract with Asian biotech", "Reuters", "search", True),
+    ("Akeso licenses bispecific to US partner for $500m upfront", "Endpoints News", "search", True),
+    ("Novotech opens new site network in India for biotech trials", "Clinical Leader", "search", True),
+    ("WuXi Biologics customers weigh BIOSECURE exposure", "Fierce Pharma", "search", True),
+    ("Celltrion biosimilar approval for denosumab in Korea", "Korea Biomedical Review", "search", True),
+    ("Thermo Fisher expands Patheon sterile fill-finish capacity in Singapore", "BioSpectrum Asia", "search", True),
+    ("Chinese biotech raises Series C for ADC pipeline", "BioSpace", "search", True),
+    ("Vanguard raises stake in IQVIA Holdings", "MarketBeat", "search", False),
+    ("CDMO Market Size to reach $300bn by 2032, CAGR 8%", "openPR", "search", False),
+    ("Top 10 pharma stocks to buy now", "Motley Fool", "search", False),
+    ("Medpace shares jump after analyst price target hike", "Investing.com", "search", False),
     ("City council approves new park", "Local News", "general", False),
-    ("Award-winning chef opens bistro", "Arabian Business", "general", False),
-    ("Bitcoin price surges past record", "CNBC", "search", False),
 ]
-
-# ---------------------------------------------------------------------------
-# Region routing: (title, home, expected_regions, expected_origins or None)
-# ---------------------------------------------------------------------------
-REGIONS = [
-    # Roll-up behaviour
-    ("Shanghai biotech raises funds for new lab", None, ["apac", "china"], None),
-    ("Indian CDMO expands in Hyderabad", None, ["apac", "india"], None),
-    ("Japanese firm builds plant in Kobe", None, ["apac", "apac_rest"], None),
-    ("Saudi Arabia launches biotech strategy", None, ["mea"], None),
-    ("New lab opens in Nairobi", None, ["mea"], None),
-    # APAC-wide, no country
-    ("Demand for sequencing grows across Asia Pacific", None, ["apac"], None),
-    ("APAC diagnostics market shifts", None, ["apac"], None),
-    # ASEAN goes to the leaf, not just the roll-up
-    ("ASEAN regulators align on IVD rules", None, ["apac", "apac_rest"], None),
-    ("Southeast Asia CDMO capacity grows", None, ["apac", "apac_rest"], None),
-    # Two APAC leaves: roll-up, no World
-    ("China and India compete for CDMO work", None, ["apac", "china", "india"], None),
-    # APAC + MEA: both, no World
-    ("Lab expansion in India and Saudi Arabia", None, ["apac", "india", "mea"], None),
-    ("Distributor deal covers Singapore and the UAE", None, ["apac", "apac_rest", "mea"], None),
-    # APMEA-wide term
-    ("Company names new APMEA head", None, ["apac", "mea"], None),
-    # Explicit global marker adds World
-    ("Indian diagnostics firm announces worldwide launch", None, ["global", "apac", "india"], None),
-    ("Kit available worldwide from Singapore plant", None, ["global", "apac", "apac_rest"], None),
-    # No APMEA market -> World, with origin chip
-    ("NIH funding cut hits Boston labs", None, ["global"], ["US"]),
-    ("US tariffs on lab equipment take effect", None, ["global"], ["US"]),
-    ("European IVDR deadline looms", None, ["global"], ["Europe"]),
-    ("Swiss CDMO opens plant in Basel", None, ["global"], ["Europe"]),
-    ("Brazil approves new diagnostics rule", None, ["global"], ["LatAm"]),
-    ("Sequencing costs keep falling", None, ["global"], []),
-    # US + APMEA: APMEA wins, World only with marker
-    ("US firm opens plant in Singapore", None, ["apac", "apac_rest"], ["US"]),
-    # Publication home region fallback (rule 2)
-    ("Firm opens new plant", "india", ["apac", "india"], None),
-    ("Firm opens new plant", "apac", ["apac"], None),
-    ("Firm opens new plant", "mea", ["mea"], None),
-    ("Firm opens new plant", None, ["global"], None),
-    # Named region beats the publication home region
-    ("Firm opens new plant in Japan", "india", ["apac", "apac_rest"], None),
-    ("Firm opens new plant in Dubai", "apac", ["mea"], None),
-    # Home fallback ignores outside-region mentions only for APMEA naming
-    ("Zydus gets USFDA nod for generic", "india", ["apac", "india"], None),
-    # Word boundaries (rule 1)
-    ("Bioreactor capacity expansion announced", None, ["global"], None),
-    ("Firm boosts capacity at Texas site", None, ["global"], ["US"]),
-    ("Indiana lab opens", None, ["global"], None),
-    ("New woman-led lab venture", None, ["global"], None),
-    # Region-name traps (Part 4e)
-    ("MEA spokesperson comments on trade talks", None, ["global"], None),
-    ("Ministry of External Affairs (MEA) briefing on visas", None, ["global"], None),
-    ("Guinea pig model used in vaccine study", None, ["global"], None),
-    ("Fine china sales rise", None, ["global"], None),
-    ("Bone china and fine china exports", None, ["global"], None),
-    ("China approves new assay", None, ["apac", "china"], None),
-    ("Thanksgiving turkey prices", None, ["global"], []),
-    ("Turkey's pharma exports rise", None, ["mea"], None),
-    ("Türkiye builds vaccine plant", None, ["mea"], None),
-    ("Michael Jordan invests in startup", None, ["global"], None),
-    ("Jordan opens pharmaceutical plant in Amman", None, ["mea"], None),
-    ("Gulf of Mexico storm hits Texas plants", None, ["global"], None),
-    ("Gulf states invest in genomics", None, ["mea"], None),
-    ("North Korea tests missile", None, ["global"], None),
-    ("South Korea biotech grows", None, ["apac", "apac_rest"], None),
-    ("WuXi Biologics opens Irish plant", None, ["global"], ["Europe"]),
-    ("Plant opens in Wuxi city", None, ["apac", "china"], None),
-    ("Papua New Guinea health lab", None, ["apac", "apac_rest"], None),
-    ("West Asia conflict hits shipping", None, ["mea"], None),
-    ("Latin American lab market", None, ["global"], ["LatAm"]),
-    ("Researchers in the UK publish study", None, ["global"], ["Europe"]),
+ROUTING = [
+    ("Henlius biosimilar approved in China", None, ["china"]),
+    ("Biocon gets nod in India", None, ["india"]),
+    ("Korean CDMO expands", None, ["korea"]),
+    ("Singapore biomanufacturing grows", None, ["sea"]),
+    ("Australian phase 1 boom", None, ["anz"]),
+    ("Saudi Arabia localises biologics", None, ["mea"]),
+    ("US FDA approves drug", None, ["global"]),
+    ("CDMO signs deal", "india", ["india"]),
+    ("Fine china and guinea pig study", None, ["global"]),
+    ("MEA spokesperson briefing", None, ["global"]),
 ]
-
-# ---------------------------------------------------------------------------
-# Segment routing: (title, source_hint, must_include, must_exclude)
-# ---------------------------------------------------------------------------
-SEGMENTS = [
-    ("New single-use bioreactor launched", "", ["bioprocess"], ["genomics"]),
-    ("Long-read sequencing platform unveiled", "", ["genomics"], ["bioprocess"]),
-    ("Orbitrap mass spectrometer for proteomics", "", ["instruments"], []),
-    ("Immunoassay analyser cleared by FDA", "", ["diagnostics"], []),
-    ("CDMO signs clinical supply deal", "", ["services"], []),
-    ("Agilent posts Q3 growth", "", ["all"], ["bioprocess", "genomics", "instruments", "diagnostics", "services"]),
-    ("Company reports earnings", "Contract Pharma", ["all"], []),
-    ("Cryo-EM facility opens", "", ["instruments"], []),
-    ("qPCR kit for infectious disease testing", "", ["genomics", "diagnostics"], []),
-    ("Fill-finish capacity for GLP-1 drugs", "", ["bioprocess"], []),
-    ("Lab automation and liquid handling robots", "", ["services"], []),
-    ("Spatial transcriptomics study", "", ["genomics"], []),
-    ("Clinical laboratory consolidation", "", ["diagnostics"], []),
-    ("Chromatography resin shortage", "", ["bioprocess", "instruments"], []),
-    ("Viral vector manufacturing expansion", "", ["bioprocess"], []),
+COMP = [
+    ("ICON plc wins study", ["ICON"]), ("An iconic deal", []),
+    ("George Clinical expands", ["Emerald Clinical Trials (ex-George Clinical)"]),
+    ("Fujifilm Diosynth plant", ["Fujifilm Biotechnologies"]),
 ]
-
-# ---------------------------------------------------------------------------
-# Name ambiguity on competitors: (title, expected_competitors)
-# ---------------------------------------------------------------------------
-AMBIGUITY = [
-    ("Waters Corporation launches new UPLC", ["Waters"]),
-    ("Waters posts strong quarter", ["Waters"]),
-    ("Floodwaters hit coastal waters", []),
-    ("Maxine Waters questions regulators", []),
-    ("Abbott launches glucose sensor", ["Abbott"]),
-    ("Greg Abbott signs Texas bill", []),
-    ("Charles River Laboratories cuts jobs", ["Charles River"]),
-    ("Rowing on the Charles River", []),
-    ("Illumina launches sequencer", ["Illumina"]),
-    ("Illuminating the path to growth", []),
-    ("10x Genomics sues rival", ["10x Genomics"]),
-    ("10x growth for startup", []),
-    ("Element Biosciences raises funds", ["Element Biosciences"]),
-    ("A key element of strategy", []),
-    ("Pall Corporation filters", ["Pall"]),
-    ("A pall hung over the market", []),
-    ("Hamilton Company robotics", ["Hamilton"]),
-    ("Hamilton musical tickets", []),
-    ("ICON plc wins trial contract", ["ICON"]),
-    ("An iconic design", []),
-    ("Revvity results", ["Revvity"]),
-    ("PerkinElmer launches analyser", ["Revvity"]),
-    ("Merck KGaA results", ["Merck KGaA / MilliporeSigma"]),
-    ("Merck & Co drug approval", []),
-    ("WuXi AppTec and WuXi Biologics update", ["WuXi AppTec", "WuXi Biologics"]),
-    ("BD Biosciences flow cytometer", ["Waters"]),
-    ("Thermometer sales rise", []),
-    ("Oxford Nanopore sequencing", ["Oxford Nanopore"]),
-    ("Nanopore technology paper", []),
-]
-
-# Thermo traps: the subject terms must not fire on these.
-SUBJECT_TRAPS = [
-    ("Thermometer recall", False),
-    ("Thermal imaging camera", False),
-    ("Thermo Fisher Scientific opens plant", True),
-    ("Invitrogen antibodies", True),
-    ("PPD skin test for tuberculosis", False),
-    ("PPD wins clinical trial contract", True),
-]
-
-# ---------------------------------------------------------------------------
-# Practitioner-post pre-filter: (title, body, expected_keep)
-# ---------------------------------------------------------------------------
 VOICE = [
-    ("Our Agilent service contract response time is awful", "Waited 3 weeks for a field service engineer", True),
-    ("HPLC column pricing went up again", "Consumables keep getting pricier", True),
-    ("Thermo rep keeps pushing a new quote", "Procurement says no", True),
-    ("Waters League of Legends team wins", "Great match for the team", False),
-    ("Illumina in Valorant tournament", "gaming clip", False),
-    ("My PI wants me to calibrate the spectrometer daily", "", True),
-    ("Best pizza recipe", "dinner ideas", False),
-    ("Fortnite update", "new skins", False),
-    ("Is the software license for the mass spec worth it?", "", True),
-    ("Random thoughts about life", "nothing in particular", False),
+    ("Our CRO keeps changing CRAs", "sponsor oversight is a mess", True),
+    ("PPD site budget delays", "payments to sites are late", True),
+    ("Valorant team wins", "game", False),
+    ("Best pizza recipe", "dinner", False),
 ]
+
+
+DEALS = [
+    ("Akeso licenses bispecific to Summit for $500M upfront, up to $5 billion", {"upfront": 500.0, "total": 5000.0}),
+    ("Hengrui inks $200 million licensing deal with US biotech", {"upfront": None, "total": 200.0}),
+    ("Merck pays US$1.2bn up front for Chinese ADC rights", {"upfront": 1200.0, "total": 1200.0}),
+    ("Biotech raises $100M Series B", None),
+    ("Novotech opens site network in India", None),
+]
+REGISTRY_NAMES = [   # (registry name, account key it must match, or None)
+    ("CELLTRION INC", "celltrion"), ("SAMSUNG BIOEPIS CO LTD", "samsung bioepis"),
+    ("DR REDDYS LABS LTD", "dr reddys"), ("JIANGSU HENGRUI PHARMACEUTICALS CO LTD", "jiangsu hengrui"),
+    ("AKESO BIOPHARMA INC", "akeso"), ("PFIZER LABS", "pfizer"), ("LUPIN LTD", None),
+    ("SANDOZ INC", None),
+]
+
+
+def _trial(nct, sponsor, cond, iv, phases, countries, posted, kind_title="", itype="DRUG"):
+    return lens.annotate_trial({
+        "nct": nct, "title": kind_title or f"Study of {iv}", "conditions": cond, "keywords": [],
+        "interventions": [{"type": itype, "name": iv, "other": []}], "phases": phases,
+        "sponsor": sponsor, "sponsor_class": "INDUSTRY", "collaborators": [],
+        "countries": countries, "start": posted, "first_posted": posted,
+        "status": "RECRUITING", "enrollment": 100})
+
+
+def _registry_checks(fail):
+    n = 0
+    for text, exp in DEALS:
+        n += 1
+        if lens.parse_deal(text) != exp:
+            fail(f"DEAL       {text!r} got={lens.parse_deal(text)} expected={exp}")
+    accts = [{"key": k, "slug": lens.slug(k), "name": k} for k in
+             ("celltrion", "samsung bioepis", "dr reddys", "jiangsu hengrui", "akeso", "pfizer", "lupinex")]
+    idx = lens.account_index(accts)
+    for name, exp in REGISTRY_NAMES:
+        n += 1
+        got = lens.match_account(name, idx)
+        if (got["key"] if got else None) != exp:
+            fail(f"MATCH      {name!r} got={got and got['key']} expected={exp}")
+    return n
+
+
+def _portfolio_checks(fail):
+    today = dt.date(2026, 12, 1)
+    recent, old = "2026-09-01", "2023-01-01"
+    trials = [
+        _trial("N1", "Akeso, Inc.", ["NSCLC"], "Ivonescimab", ["PHASE3"], ["China", "Australia"], recent, itype="BIOLOGICAL"),
+        _trial("N2", "Akeso", ["Lung cancer"], "Ivonescimab", ["PHASE2"], ["China"], old, itype="BIOLOGICAL"),
+        _trial("N3", "Akeso", ["Psoriasis"], "Gumokimab", ["PHASE3"], ["China", "United States"], recent, itype="BIOLOGICAL"),
+        _trial("N4", "Pfizer", ["Obesity"], "Danuglipron", ["PHASE2"], ["Japan", "Korea, Republic of"], old),
+        _trial("N5", "Pfizer", ["Obesity"], "Danuglipron", ["PHASE2"], ["Japan"], old),
+        _trial("N6", "Samsung Bioepis", ["Healthy"], "SB27", ["PHASE1"], ["Korea, Republic of"], recent,
+               kind_title="PK similarity of SB27 and Keytruda", itype="BIOLOGICAL"),
+        _trial("N7", "Celltrion", ["Healthy"], "CT-P51", ["PHASE3"], ["India", "Korea, Republic of"], recent,
+               kind_title="Proposed biosimilar pembrolizumab vs Keytruda", itype="BIOLOGICAL"),
+        _trial("N8", "Celltrion", ["Osteoporosis"], "CT-P41", ["PHASE3"], ["Korea, Republic of"], old,
+               kind_title="Comparative study of CT-P41 and Prolia", itype="BIOLOGICAL"),
+        _trial("N9", "US Only Co", ["Gout"], "X-1", ["PHASE2"], ["United States"], recent),
+    ]
+    p = portfolio.build(trials, today)
+    checks = [
+        ("kpis.trials counts APMEA only", p["kpis"]["trials"] == 8),
+        ("matrix oncology all incl. biosimilars via reference", p["matrix"]["oncology"]["all"] == 4),
+        ("matrix oncology china", p["matrix"]["oncology"]["china"] == 2),
+        ("matrix oncology anz", p["matrix"]["oncology"]["anz"] == 1),
+        ("matrix metabolic japan", p["matrix"]["metabolic"]["japan"] == 2),
+        ("biosimilar pembrolizumab has 2 developers",
+         any(b["reference"] == "pembrolizumab" and b["developers"] == 2 for b in p["biosimilars"])),
+        ("denosumab biosimilar in musculoskeletal",
+         any(b["reference"] == "denosumab" and b["ta"] == "musculoskeletal" for b in p["biosimilars"])),
+        ("Akeso merged into one account",
+         sum(1 for a in p["accounts"] if a["name"].lower().startswith("akeso")) == 1),
+        ("Pfizer flagged global key", any(a["name"] == "Pfizer" and a["global_key"] for a in p["accounts"])),
+        ("Celltrion is a biosimilar developer",
+         any(a["name"].startswith("Celltrion") and a["kind"] == "Biosimilar developer" for a in p["accounts"])),
+        ("scores within 0-100", all(0 <= a["score"] <= 100 and 0 <= a["cro_score"] <= 100
+                                    and 0 <= a["cdmo_score"] <= 100 for a in p["accounts"])),
+        ("Akeso outranks Pfizer", [a["name"] for a in p["accounts"]].index(
+            next(a["name"] for a in p["accounts"] if a["name"].lower().startswith("akeso"))) <
+         [a["name"] for a in p["accounts"]].index("Pfizer")),
+        ("single-trial sponsor unranked", all(a["rank"] is None for a in p["accounts"] if a["trials"] < 2)),
+        ("ivonescimab highest phase 3", any(m["name"] == "Ivonescimab" and m["phase"] == 3 for m in p["molecules"])),
+        ("Akeso mrct share 1/3", any(a["name"].lower().startswith("akeso") and abs(a["mrct_share"] - 1 / 3) < 1e-6
+                                     for a in p["accounts"])),
+        ("biosimilar takes reference modality",
+         any(m["name"] == "CT-P41" and m["modality"] == "mab" for m in p["molecules"])),
+        ("catalysts only phase 2/3 inside the window",
+         [c["nct"] for c in portfolio.catalysts([dict(t, primary_completion=pc) for t, pc in zip(
+             trials, ["2027-03-01", "2026-12-15", "2030-01-01", "2027-01-01", "2026-06-01",
+                      "2027-02-01", "2027-02-01", "", "2027-01-01"])], today)] == ["N2", "N4", "N7", "N1"]),
+        ("markets counts trials per country",
+         next(r for r in portfolio.markets(trials, {"KOR": {"population": 51_000_000}})
+              if r["country"] == "Korea, Republic of")["trials"] == 4),
+        ("markets trials per million",
+         next(r for r in portfolio.markets(trials, {"KOR": {"population": 50_000_000}})
+              if r["country"] == "Korea, Republic of")["trials_per_m"] == 0.08),
+        ("weights sum to 1", abs(sum(config.CRO_WEIGHTS.values()) - 1) < 1e-9
+         and abs(sum(config.CDMO_WEIGHTS.values()) - 1) < 1e-9),
+        ("every TA has a matrix row", set(p["matrix"]) == set(lens.TA_KEYS)),
+        ("'other' TA is last", config.THERAPY_AREAS[-1]["key"] == "other"),
+    ]
+    for name, ok in checks:
+        if not ok:
+            fail(f"PORTFOLIO  {name}")
+    return len(checks)
 
 
 def _run():
-    failures, total = [], 0
+    failures = []
+    total = 0
+    fail = failures.append
 
-    for title, source, kind, expect in RELEVANCE:
+    for cond, title, exp in TA:
         total += 1
-        pts, why = lens.score(title, "", source)
-        got = lens.keep(pts, kind)
-        if got != expect:
-            failures.append(f"RELEVANCE  {title!r} [{kind}] score={pts} why={why} expected keep={expect}")
-
-    for title, home, expect, origins in REGIONS:
+        got = lens.therapy_area(cond, [], title)
+        if got != exp:
+            fail(f"TA         {cond} {title!r} got={got} expected={exp}")
+    for name, itype, exp in MODALITY:
         total += 1
-        got, got_origins = lens.route_regions(title, "", home)
-        ok = got == expect and (origins is None or got_origins == sorted(origins))
-        if not ok:
-            failures.append(f"REGION     {title!r} home={home} got={got} {got_origins} expected={expect} {origins}")
-
-    for title, hint, must, must_not in SEGMENTS:
+        got = lens.modality(name, itype)
+        if got != exp:
+            fail(f"MODALITY   {name!r} [{itype}] got={got} expected={exp}")
+    for title, ivs, exp, ref in KIND:
         total += 1
-        got = lens.route_segments(title, "", hint)
-        if not all(m in got for m in must) or any(m in got for m in must_not):
-            failures.append(f"SEGMENT    {title!r} got={got} must={must} must_not={must_not}")
-
-    for title, expect in AMBIGUITY:
+        got = lens.programme_kind(title, ivs)
+        if got != (exp, ref):
+            fail(f"KIND       {title!r} got={got} expected={(exp, ref)}")
+    for raw, exp in MOLECULE:
         total += 1
-        got = lens.competitors_named(title)
-        if sorted(got) != sorted(expect):
-            failures.append(f"AMBIGUITY  {title!r} got={got} expected={expect}")
-
-    for title, expect in SUBJECT_TRAPS:
+        got = lens.clean_molecule(raw)[1]
+        if got != exp:
+            fail(f"MOLECULE   {raw!r} got={got!r} expected={exp!r}")
+    for a, b in SAME_SPONSOR:
         total += 1
-        got = bool(lens.hits(title.lower(), config.SUBJECT_TERMS))
-        if got != expect:
-            failures.append(f"SUBJECT    {title!r} got={got} expected={expect}")
-
-    for title, body, expect in VOICE:
+        ka, kb = lens.sponsor_key(a), lens.sponsor_key(b)
+        if (ka[1] or ka[0]) != (kb[1] or kb[0]) and ka[0] != kb[0]:
+            fail(f"SPONSOR    {a!r} and {b!r} not merged: {ka} vs {kb}")
+    for a, b in DIFFERENT_SPONSOR:
         total += 1
-        got, reason = lens.voice_prefilter(title, body)
-        if got != expect:
-            failures.append(f"VOICE      {title!r} got={got} ({reason}) expected={expect}")
-
-    # Structural checks
+        if lens.sponsor_key(a) == lens.sponsor_key(b):
+            fail(f"SPONSOR    {a!r} and {b!r} wrongly merged")
+    for name, exp in GLOBAL_KEY:
+        total += 1
+        key, alias = lens.sponsor_key(name)
+        got = lens.is_global_key(alias or name, key)
+        if got != exp:
+            fail(f"GLOBALKEY  {name!r} got={got} expected={exp}")
+    for phases, label, num in PHASE:
+        total += 1
+        if lens.phase_info(phases) != (label, num):
+            fail(f"PHASE      {phases} got={lens.phase_info(phases)}")
+    for countries, regions, mrct in COUNTRIES:
+        total += 1
+        got = (lens.regions_of_countries(countries), lens.is_mrct(countries))
+        if got != (regions, mrct):
+            fail(f"COUNTRY    {countries} got={got} expected={(regions, mrct)}")
+    for title, src, kind, exp in NEWS:
+        total += 1
+        pts, why = lens.score(title, "", src)
+        if lens.keep(pts, kind) != exp:
+            fail(f"NEWS       {title!r} score={pts} why={why} expected keep={exp}")
+    for title, home, exp in ROUTING:
+        total += 1
+        got = lens.route_regions(title, "", home)
+        if got != exp:
+            fail(f"ROUTING    {title!r} got={got} expected={exp}")
+    for title, exp in COMP:
+        total += 1
+        if lens.competitors_named(title) != exp:
+            fail(f"RIVAL      {title!r} got={lens.competitors_named(title)}")
+    for title, body, exp in VOICE:
+        total += 1
+        if lens.voice_prefilter(title, body)[0] != exp:
+            fail(f"VOICE      {title!r}")
     total += 1
-    if [r["key"] for r in config.REGIONS][0] != "global":
-        failures.append("STRUCTURE  'global' must be the first region")
-    total += 1
-    if config.SEGMENTS[0]["key"] != "all":
-        failures.append("STRUCTURE  'all' must be the first segment")
-    total += 1
-    if len({c["name"] for c in config.COMPETITORS}) != len(config.COMPETITORS):
-        failures.append("STRUCTURE  duplicate competitor names")
-    total += 1
-    if any(c["star"] and not c.get("query") for c in config.COMPETITORS):
-        failures.append("STRUCTURE  a starred competitor has no query")
-    total += 1
-    if lens.normalise_title("Agilent launches LC-MS - GenomeWeb") != "agilent launches lc ms":
-        failures.append("STRUCTURE  normalise_title did not strip the publisher")
+    if lens.normalise_title("Akeso licenses drug - Endpoints News") != "akeso licenses drug":
+        fail("TITLE      normalise_title")
+    total += _registry_checks(fail)
+    total += _portfolio_checks(fail)
 
     for f in failures:
         print("FAIL", f)

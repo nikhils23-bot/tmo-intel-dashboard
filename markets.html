@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Markets · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Markets</h1>
+  <p class="muted">One row per APMEA country: how much industry trial activity it hosts, set against its size and health system.
+  Trial counts come from ClinicalTrials.gov; population and health spend from the World Bank; the coverage index from WHO (or the World Bank's copy of it).</p>
+</div></section>
+
+<div class="switcher">
+  <a class="{% if not f.region %}on{% endif %}" href="{{ qs(region=None) }}">All APMEA</a>
+  {% for r in REGIONS %}<a class="{% if f.region == r.key %}on{% endif %}" href="{{ qs(region=r.key) }}">{{ r.label }}</a>{% endfor %}
+</div>
+
+<section class="panel">
+  {% if not rows %}<p class="muted">No scan yet.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr>
+      {% for key, lab in [('', 'Country'), ('trials', 'Active industry trials'), ('phase3', 'Phase 3 trials'), ('sponsors', 'Sponsors'),
+                           ('', 'Biosimilar trials'), ('', 'Share also run in US/Europe'), ('', 'Largest therapy area'),
+                           ('population_m', 'Population (millions)'), ('trials_per_m', 'Trials per million people'),
+                           ('health_spend_pc', 'Health spend per person (US$)'), ('uhc_index', 'UHC service coverage index (0–100)')] %}
+        <th>{% if key %}<a href="{{ qs(sort=key) }}">{{ lab }}{% if sort == key %} ↓{% endif %}</a>{% else %}{{ lab }}{% endif %}</th>
+      {% endfor %}
+    </tr>
+    {% for r in rows %}
+    <tr><td><b>{{ r.country|replace('Korea, Republic of', 'South Korea') }}</b><div class="meta">{{ REGION_LABEL[r.region] }}</div></td>
+      <td>{{ r.trials|num }}</td><td>{{ r.phase3 }}</td><td>{{ r.sponsors }}</td><td>{{ r.biosimilar }}</td>
+      <td>{{ r.mrct_share|pct }}</td><td class="small">{{ TA_LABEL.get(r.top_ta, '-') }}</td>
+      <td>{{ r.population_m if r.population_m is not none else '-' }}</td>
+      <td>{{ r.trials_per_m if r.trials_per_m is not none else '-' }}</td>
+      <td>{{ r.health_spend_pc|num if r.health_spend_pc is not none else '-' }}</td>
+      <td>{{ r.uhc_index if r.uhc_index is not none else '-' }}{% if r.uhc_source %} <span class="muted small">{{ r.uhc_source }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>{% endif %}
+  <p class="muted small">A country with many trials per million people but low health spend is mostly a trial-site market; high spend with few trials is under-used capacity.
+  World Bank figures are the most recent year available for each country (often two or three years old). Taiwan is not covered by the World Bank.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Voice · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Practitioner voice</h1>
+  <p class="muted">What people who run trials and make drugs say in public about CROs, CDMOs and sponsors: pain points to sell against,
+  and praise to protect. Sources: Reddit and YouTube (industry videos and their viewer comments). As in the GLP-1 tracker, comment text is read for the summary
+  but never stored. Mostly global (US- and Europe-heavy) communities.</p>
+</div></section>
+
+{% set b = briefs.voice %}
+<section class="theread"><h2 class="kicker">The read</h2>
+  {% if b %}<p class="lede">{{ b.read }}</p>
+    {% if b.themes %}<div class="tags">{% for t in b.themes %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}
+  {% else %}<p class="muted">Written at the end of each scan when there are at least three posts.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Posts <span class="muted">({{ posts|length }})</span></h2>
+  <ul class="compact">
+  {% for p in posts %}
+    <li><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title }}</a>
+      <div class="meta">{{ p.source }} · {{ p.published|date }}{% if p.platform == 'youtube' and p.comments_read %} · {{ p.comments_read }} comments read{% endif %}{% for r in p.rivals_named or [] %} <span class="chip ghost">{{ r }}</span>{% endfor %}</div>
+      {% if p.summary %}<p class="sum">{{ p.summary[:220] }}{% if p.summary|length > 220 %}…{% endif %}</p>{% endif %}</li>
+  {% else %}<li class="muted">No posts in the last scan.</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}

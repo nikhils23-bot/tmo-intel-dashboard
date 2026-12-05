@@ -20,7 +20,7 @@ import feedparser
 import config
 import lens
 
-BUILD = "2026-10-31.b1"
+BUILD = "2026-12-05.b3"
 
 BROWSER_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
@@ -107,7 +107,7 @@ def _one_competitor(comp):
     items, info = fetch_feed(gn_url(comp["query"], "US"))
     for it in items:
         it["rival"] = comp["name"]
-        it["rival_segment"] = comp["segment"]
+        it["rival_kind"] = comp["kind"]
     info["name"] = comp["name"]
     return items, info
 
@@ -240,6 +240,72 @@ def collect_youtube(progress=None):
         if progress:
             progress(i, len(config.YOUTUBE_QUERIES))
     return out, report
+
+
+def collect_youtube_voice(progress=None):
+    """Industry videos plus viewer comments (YouTube Data API v3).
+    Returns (videos, report, comments). As in the GLP-1 tracker, comment text
+    is never stored: `comments` lives in memory for the practitioner read only."""
+    key = os.environ.get("YOUTUBE_API_KEY", "")
+    if not key:
+        return [], [{"query": "-", "status": "skipped", "items": 0,
+                     "error": "YOUTUBE_API_KEY not set"}], []
+    after = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=180)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    videos, report, comments, seen = [], [], [], set()
+    for i, spec in enumerate(config.YOUTUBE_QUERIES, 1):
+        params = {"part": "snippet", "type": "video", "q": spec["q"], "maxResults": config.YOUTUBE_MAX_RESULTS,
+                  "order": "relevance", "publishedAfter": after, "relevanceLanguage": "en", "key": key}
+        if spec.get("regionCode"):
+            params["regionCode"] = spec["regionCode"]
+        status, body, err = http_get("https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode(params),
+                                     headers={"User-Agent": BROWSER_UA})
+        info = {"query": spec["q"], "status": status, "items": 0, "comments": 0, "error": err}
+        if status == 403:
+            info["error"] = "HTTP 403 (quota used up, or the API is not enabled for this key)"
+        rank = 0
+        if status == 200:
+            try:
+                data = json.loads(body)
+            except Exception:
+                data = {}
+            for v in data.get("items", []):
+                vid = (v.get("id") or {}).get("videoId")
+                if not vid or vid in seen:
+                    continue
+                seen.add(vid)
+                rank += 1
+                sn = v.get("snippet", {})
+                item = {"title": clean(sn.get("title", ""), 300), "summary": clean(sn.get("description", ""), 300),
+                        "url": f"https://www.youtube.com/watch?v={vid}",
+                        "source": "YouTube: " + clean(sn.get("channelTitle", ""), 80),
+                        "published": sn.get("publishedAt", ""), "platform": "youtube",
+                        "fallback_region": spec.get("region"), "comments_read": 0}
+                info["items"] += 1
+                if rank <= config.YOUTUBE_COMMENT_VIDEOS:
+                    cp = {"part": "snippet", "videoId": vid, "maxResults": config.YOUTUBE_COMMENTS_PER_VIDEO,
+                          "order": "relevance", "textFormat": "plainText", "key": key}
+                    cs, cb, _ = http_get("https://www.googleapis.com/youtube/v3/commentThreads?" + urllib.parse.urlencode(cp),
+                                         headers={"User-Agent": BROWSER_UA})
+                    if cs == 200:
+                        try:
+                            for c in json.loads(cb).get("items", []):
+                                txt = ((c.get("snippet") or {}).get("topLevelComment") or {}).get("snippet", {}).get("textDisplay", "")
+                                if txt:
+                                    comments.append({"video": item["title"], "text": clean(txt, 300)})
+                                    item["comments_read"] += 1
+                        except Exception:
+                            pass
+                    info["comments"] += item["comments_read"]
+                videos.append(item)
+        report.append(info)
+        if progress:
+            progress(i, len(config.YOUTUBE_QUERIES))
+    return videos, report, comments
+
+
+def search_news(query, edition="US", window=None):
+    """One Google News search. Returns (items, info)."""
+    return fetch_feed(gn_url(query, edition, window))
 
 
 def collect_reviews(progress=None):

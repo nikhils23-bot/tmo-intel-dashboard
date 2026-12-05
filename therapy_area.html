@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}{{ TA_LABEL[ta] }} · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('therapy_areas') }}">Therapy areas</a> › {{ TA_LABEL[ta] }}</nav>
+<h1>{{ TA_LABEL[ta] }}{% if f.region %} · {{ REGION_LABEL[f.region] }}{% endif %}</h1>
+<div class="switcher">
+  <a class="{% if not f.region %}on{% endif %}" href="{{ qs(region=None) }}">All APMEA</a>
+  {% for r in REGIONS %}<a class="{% if f.region == r.key %}on{% endif %}" href="{{ qs(region=r.key) }}">{{ r.label }}</a>{% endfor %}
+</div>
+
+{% set b = (briefs.ta or {}).get(ta) %}
+<section class="theread">
+  <h2 class="kicker">The read · all APMEA</h2>
+  {% if b %}
+    <p class="lede">{{ b.read }}</p>
+    {% if b.implications %}<h3>What it means for a CDMO / CRO provider</h3><ul>{% for i in b.implications %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+    {% if b.watch %}<p class="watch"><b>Watch next:</b> {{ b.watch }}</p>{% endif %}
+  {% else %}<p class="muted">No brief for this area yet (written for areas with at least three trials).</p>{% endif %}
+</section>
+
+<div class="kpis small-kpis">
+  <div><b>{{ trials_n|num }}</b><span>Active trials{% if f.region %} in {{ REGION_LABEL[f.region] }}{% endif %}</span></div>
+  <div><b>{{ mol_total|num }}</b><span>Lead molecules</span></div>
+  <div><b>{{ sponsors_total|num }}</b><span>Sponsors</span></div>
+  <div><b>{{ phases.get('3', 0) }}</b><span>Phase 3 trials</span></div>
+</div>
+
+<div class="two">
+  <section class="panel">
+    <h2>Phase mix</h2>
+    {% set tot = [trials_n, 1]|max %}
+    {% for key, lab in [('early','Early phase 1'),('1','Phase 1'),('2','Phase 2'),('3','Phase 3')] %}
+      {% set n = phases.get(key, 0) %}
+      <div class="bar-row"><span class="bar-label">{{ lab }}</span><span class="bar"><span style="width: {{ (100 * n / tot)|round(1) }}%"></span></span><span class="bar-n">{{ n }}</span></div>
+    {% endfor %}
+    <h2 class="mt">Modality mix</h2>
+    {% for m, n in modal %}
+      <div class="bar-row"><span class="bar-label">{{ MOD_LABEL[m] }}</span><span class="bar"><span style="width: {{ (100 * n / tot)|round(1) }}%"></span></span><span class="bar-n">{{ n }}</span></div>
+    {% endfor %}
+  </section>
+  <section class="panel">
+    <h2>Sponsors with the most trials here</h2>
+    <table class="tbl"><tr><th>Sponsor</th><th>Active trials</th></tr>
+    {% for name, slug, n in sponsors %}<tr><td><a href="{{ url_for('account', slug=slug) }}">{{ name }}</a></td><td>{{ n }}</td></tr>{% endfor %}
+    </table>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Molecules <span class="muted">({{ mol_total|num }}, most advanced first)</span></h2>
+  {% if not mols %}<p class="muted">No molecules here.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Molecule</th><th>Modality</th><th>Most advanced phase</th><th>Sponsor</th><th>Innovator or biosimilar</th><th>APMEA countries</th><th>Active trials</th></tr>
+    {% for m in mols %}
+    <tr><td><b>{{ m.name }}</b>{% if m.new %} <span class="chip">new</span>{% endif %}</td>
+      <td>{{ MOD_LABEL[m.modality] }}</td><td>{{ m.phase_label }}</td>
+      <td>{% for name, slug in m.sponsors[:3] %}<a href="{{ url_for('account', slug=slug) }}">{{ name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ 'Biosimilar of ' ~ m.reference if m.kind == 'biosimilar' and m.reference else m.kind|capitalize }}</td>
+      <td class="small">{{ m.countries|countries }}</td>
+      <td>{% for n in m.ncts[:3] %}<a class="src" href="https://clinicaltrials.gov/study/{{ n }}" target="_blank" rel="noopener">{{ n }}</a> {% endfor %}{% if m.trials > 3 %}<span class="muted small">+{{ m.trials - 3 }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% if pages > 1 %}<p class="pager">{% if page > 1 %}<a href="{{ qs(page=page-1) }}">← Previous</a>{% endif %} Page {{ page }} of {{ pages }} {% if page < pages %}<a href="{{ qs(page=page+1) }}">Next →</a>{% endif %}</p>{% endif %}
+  {% endif %}
+</section>
+
+{% if news %}
+<section class="panel"><h2>Related news</h2><ul class="compact">
+{% for s in news %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a><div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}
+</ul></section>
+{% endif %}
+{% endblock %}

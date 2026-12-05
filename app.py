@@ -1,20 +1,20 @@
 """
-app.py: Flask routes, diagnostic pages and the scan lock.
+app.py: Flask routes (one linkable tab per view), diagnostics, scan lock.
 
 Start command (Render):
   gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 600
-One worker matters: the scan state and the wrong-password counter live in memory.
 """
 
-import datetime as dt
 import hashlib
 import hmac
 import html
+import math
 import os
 import re
 import sys
 import threading
 import time
+from collections import Counter
 
 from flask import (Flask, abort, jsonify, redirect, render_template,
                    render_template_string, request, send_from_directory, session,
@@ -26,48 +26,49 @@ import brain
 import collectors
 import config
 import lens
+import portfolio
+import registries
 import streams
+import trials
 
-BUILD = "2026-10-31.b1"
+BUILD = "2026-12-05.b3"
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
-# Rule 17: tolerate a flat upload.
+# Rule 17: files may be uploaded flat or in folders. Flat copies win, so an
+# old file left in a templates/ folder cannot shadow a new upload.
 app = Flask(__name__, static_folder=None)
-app.jinja_loader = ChoiceLoader([
-    FileSystemLoader(os.path.join(BASE, "templates")),
-    FileSystemLoader(BASE),
-])
+app.jinja_loader = ChoiceLoader([FileSystemLoader(BASE),
+                                 FileSystemLoader(os.path.join(BASE, "templates"))])
+SERVABLE = {".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
+            ".woff", ".woff2", ".ttf", ".webp"}
 
-SERVABLE = {".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg",
-            ".ico", ".woff", ".woff2", ".ttf", ".webp"}
-
-# Rule 20: the scan lock. Secret key derives from the password.
 SCAN_PASSWORD = os.environ.get("SCAN_PASSWORD", "")
 app.secret_key = hashlib.sha256(("tmo-intel-dashboard:" + (SCAN_PASSWORD or "unlocked")).encode()).hexdigest()
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
-MAX_WRONG = 5
-LOCKOUT_SECONDS = 600
+MAX_WRONG, LOCKOUT_SECONDS = 5, 600
 _wrong = {"count": 0, "until": 0.0}
 _scan_lock = threading.Lock()
 
-EXPECTED_FILES = ["config.py", "lens.py", "collectors.py", "streams.py", "brain.py",
-                  "app.py", "base.html", "home.html", "view.html", "sources.html",
-                  "style.css", "requirements.txt", "render.yaml", "test_lens.py"]
+TEMPLATES = ["base.html", "overview.html", "therapy_areas.html", "therapy_area.html",
+             "molecules.html", "catalysts.html", "accounts.html", "account.html", "biosimilars.html",
+             "approvals.html", "markets.html", "market.html", "voice.html", "sources.html"]
+EXPECTED_FILES = ["config.py", "lens.py", "portfolio.py", "trials.py", "registries.py", "collectors.py",
+                  "streams.py", "brain.py", "app.py", "test_lens.py"] + TEMPLATES + \
+                 ["style.css", "requirements.txt", "render.yaml"]
 
-REGION_LABEL = {r["key"]: r["label"] for r in config.REGIONS}
-SEGMENT_LABEL = {s["key"]: s["label"] for s in config.SEGMENTS}
+TABS = [("overview", "Overview"), ("therapy_areas", "Therapy areas"), ("molecules", "Molecules"),
+        ("catalysts", "Catalysts"), ("accounts", "Target accounts"), ("biosimilars", "Biosimilars"),
+        ("approvals", "Approvals & quality"), ("markets", "Markets"),
+        ("market", "CDMO & CRO market"), ("voice", "Voice"), ("sources", "Sources")]
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 def _find_file(name):
-    """Where a project file is on disk, allowing for a flattened upload."""
     sub = {"html": "templates", "css": "static"}.get(name.rsplit(".", 1)[-1])
-    candidates = [os.path.join(BASE, sub, name)] if sub else []
-    candidates.append(os.path.join(BASE, name))
-    for c in candidates:
+    for c in [os.path.join(BASE, name)] + ([os.path.join(BASE, sub, name)] if sub else []):
         if os.path.isfile(c):
             return c
     return None
@@ -110,8 +111,7 @@ def _start_scan():
     with _scan_lock:
         if collectors.PROGRESS["running"]:
             return False
-        collectors.PROGRESS["running"] = True          # claim before the thread starts
-        collectors.PROGRESS["stage"] = "starting"
+        collectors.PROGRESS.update(running=True, stage="starting")
     threading.Thread(target=collectors.refresh, kwargs={"claimed": True}, daemon=True).start()
     return True
 
@@ -122,59 +122,250 @@ def _ago(iso_text):
     days = collectors.age_days(iso_text)
     if days is None:
         return iso_text[:10]
-    hours = days * 24
-    if hours < 1:
-        return f"{int(hours * 60)} min ago"
-    if hours < 48:
-        return f"{int(hours)} h ago"
+    if days * 24 < 1:
+        return f"{int(days * 1440)} min ago"
+    if days < 2:
+        return f"{int(days * 24)} h ago"
     return f"{int(days)} days ago"
+
+
+def _paginate(rows):
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        page = 1
+    pages = max(1, math.ceil(len(rows) / config.PAGE_ROWS))
+    page = min(page, pages)
+    start = (page - 1) * config.PAGE_ROWS
+    return rows[start:start + config.PAGE_ROWS], page, pages
+
+
+def _args(*names):
+    return {n: (request.args.get(n) or "").strip() for n in names}
+
+
+def _qs(**changes):
+    """Current query string with some values changed (for filter links)."""
+    args = {k: v for k, v in request.args.items() if v}
+    for k, v in changes.items():
+        if v in (None, ""):
+            args.pop(k, None)
+        else:
+            args[k] = v
+    if "page" not in changes:
+        args.pop("page", None)
+    return "?" + "&".join(f"{k}={v}" for k, v in args.items()) if args else "?"
 
 
 app.jinja_env.filters["ago"] = _ago
 app.jinja_env.filters["date"] = lambda s: (s or "")[:10]
+app.jinja_env.filters["pct"] = lambda x: f"{(x or 0) * 100:.0f}%"
+app.jinja_env.filters["num"] = lambda x: f"{x:,}" if isinstance(x, int) else x
+_COUNTRY_SHOW = {"Korea, Republic of": "South Korea"}
+app.jinja_env.filters["countries"] = lambda cs: ", ".join(_COUNTRY_SHOW.get(c, c) for c in (cs or []))
+app.jinja_env.filters["labels"] = lambda keys, m: [m.get(k, k) for k in (keys or [])]
 
 
 @app.context_processor
 def _globals():
-    return {"BUILD": BUILD, "REGIONS": config.REGIONS, "SEGMENTS": config.SEGMENTS,
-            "REGION_LABEL": REGION_LABEL, "SEGMENT_LABEL": SEGMENT_LABEL,
-            "PROGRESS": collectors.PROGRESS, "LOCK_ON": _lock_on()}
+    return {"BUILD": BUILD, "REGIONS": config.REGIONS, "TAS": config.THERAPY_AREAS,
+            "REGION_LABEL": lens.REGION_LABEL, "TA_LABEL": lens.TA_LABEL,
+            "MOD_LABEL": config.MODALITY_LABELS, "MODALITIES": config.MODALITIES,
+            "TOPICS": config.NEWS_TOPICS, "TABS": TABS, "PROGRESS": collectors.PROGRESS,
+            "LOCK_ON": _lock_on(), "qs": _qs, "CRO_W": config.CRO_WEIGHTS,
+            "CDMO_W": config.CDMO_WEIGHTS}
 
 
 @app.before_request
 def _auto_scan():
-    """Free Render wipes data.json on restart; rebuild on the next home visit."""
-    if request.endpoint != "home" or os.environ.get("AUTO_SCAN", "1") == "0":
+    """Free Render wipes data.json on restart; rebuild on the next Overview visit."""
+    if request.endpoint != "overview" or os.environ.get("AUTO_SCAN", "1") == "0":
         return
     if not os.path.exists(collectors.DATA_FILE) and not collectors.PROGRESS["running"]:
         _start_scan()
 
 
+def _page(template, tab, **kw):
+    data = collectors.load()
+    return render_template(template, tab=tab, data=data, port=data["portfolio"],
+                           briefs=data["briefs"], **kw)
+
+
 # ---------------------------------------------------------------------------
-# Reader pages
+# Tabs
 # ---------------------------------------------------------------------------
 @app.route("/")
-def home():
+def overview():
     data = collectors.load()
-    return render_template("home.html", data=data, grid=data.get("grid") or {},
-                           briefs=data.get("briefs") or {})
+    port = data["portfolio"]
+    top = [a for a in port.get("accounts", []) if a.get("ranked")][:10]
+    fresh = [m for m in port.get("molecules", []) if m.get("new")][:12]
+    peak = max([v for row in (port.get("matrix") or {}).values() for k, v in row.items() if k != "all"] or [1]) or 1
+    cats = port.get("catalysts", [])[:8]
+    conns = data.get("connectors", [])
+    return _page("overview.html", "overview", top=top, fresh=fresh, peak=peak, cats=cats,
+                 conns_live=sum(1 for c in conns if c.get("state") == "live"), conns_total=len(conns),
+                 rivals=data.get("rivals", [])[:6], subject=data.get("subject_news", [])[:5])
 
 
-@app.route("/cell/<region>/<segment>")
-def view(region, segment):
-    if region not in REGION_LABEL or segment not in SEGMENT_LABEL:
+@app.route("/therapy-areas")
+def therapy_areas():
+    return _page("therapy_areas.html", "therapy_areas")
+
+
+@app.route("/therapy-areas/<ta>")
+def therapy_area(ta):
+    if ta not in lens.TA_LABEL:
         abort(404)
+    f = _args("region")
     data = collectors.load()
-    stories = collectors.cell_items(data.get("news", []), region, segment)
-    stories = sorted(stories, key=lambda s: s.get("published") or "", reverse=True)
-    return render_template(
-        "view.html", data=data, region=region, segment=segment,
-        stories=stories[:config.MAX_PANEL_STORIES], total=len(stories),
-        brief=(data.get("briefs") or {}).get(f"{region}:{segment}"),
-        rivals=collectors.rivals_for(data.get("rivals", []), region, segment),
-        voice=collectors.voice_for(data.get("voice", []), region, segment),
-        voice_brief=(data.get("voice_briefs") or {}).get(region),
-        min_stories=config.MIN_STORIES_FOR_BRIEF)
+    port = data["portfolio"]
+    mols = [m for m in port.get("molecules", []) if ta in m["tas"]
+            and (not f["region"] or f["region"] in m["regions"])]
+    rows = [t for t in data.get("trials", []) if t["ta"] == ta
+            and (not f["region"] or f["region"] in t["regions"])]
+    names = {}
+    for t in rows:
+        names.setdefault(t["account_key"], t["account_alias"] or t["sponsor"])
+    sponsors = [(names[k], lens.slug(k), n) for k, n in Counter(t["account_key"] for t in rows).most_common(15)]
+    modal = Counter(t["modality"] for t in rows).most_common()
+    phases = Counter(("3" if t["phase"] >= 3 else "2" if t["phase"] >= 2 else "1" if t["phase"] >= 1 else "early")
+                     for t in rows)
+    page_rows, page, pages = _paginate(mols)
+    words = [w.lower() for w in next(x for x in config.THERAPY_AREAS if x["key"] == ta)["terms"][:12]]
+    news = [s for s in data.get("news", []) if words and any(lens.hit(s["title"].lower(), w) for w in words)][:10]
+    return _page("therapy_area.html", "therapy_areas", ta=ta, f=f, mols=page_rows, mol_total=len(mols),
+                 page=page, pages=pages, trials_n=len(rows), sponsors=sponsors, sponsors_total=len(names), modal=modal,
+                 phases=phases, news=news, summary=port.get("tas", {}).get(ta))
+
+
+def _phase_ok(m, want):
+    if not want:
+        return True
+    try:
+        return m["phase"] >= float(want)
+    except ValueError:
+        return True
+
+
+@app.route("/molecules")
+def molecules():
+    f = _args("ta", "region", "phase", "modality", "kind", "q")
+    rows = [m for m in collectors.load()["portfolio"].get("molecules", [])
+            if (not f["ta"] or f["ta"] in m["tas"])
+            and (not f["region"] or f["region"] in m["regions"])
+            and _phase_ok(m, f["phase"])
+            and (not f["modality"] or m["modality"] == f["modality"])
+            and (not f["kind"] or m["kind"] == f["kind"])
+            and (not f["q"] or f["q"].lower() in (m["name"] + " " + " ".join(n for n, _ in m["sponsors"])).lower())]
+    page_rows, page, pages = _paginate(rows)
+    return _page("molecules.html", "molecules", f=f, rows=page_rows, total=len(rows), page=page, pages=pages)
+
+
+@app.route("/catalysts")
+def catalysts():
+    f = _args("ta", "region", "months")
+    rows = collectors.load()["portfolio"].get("catalysts", [])
+    try:
+        months = int(f["months"]) if f["months"] else 18
+    except ValueError:
+        months = 18
+    import datetime as _dt
+    limit = (_dt.date.today() + _dt.timedelta(days=int(months * 30.5))).isoformat()
+    rows = [c for c in rows if c["date"] <= limit and (not f["ta"] or c["ta"] == f["ta"])
+            and (not f["region"] or f["region"] in c["regions"])]
+    by_q = Counter(c["quarter"] for c in rows)
+    page_rows, page, pages = _paginate(rows)
+    return _page("catalysts.html", "catalysts", f=f, rows=page_rows, total=len(rows), page=page,
+                 pages=pages, by_q=sorted(by_q.items()), months=months)
+
+
+@app.route("/approvals")
+def approvals():
+    f = _args("scope", "type", "region")
+    reg = collectors.load()["registry"]
+    rows = [r for r in reg.get("approvals", [])
+            if (f["scope"] != "apmea" or r.get("account_slug"))
+            and (not f["type"] or r["type"] == f["type"])]
+    if not f["type"] and f["scope"] != "apmea":
+        rows = [r for r in rows if r["type"] in ("NDA", "BLA") or r.get("account_slug")]
+    recalls = [r for r in reg.get("recalls", []) if not f["region"] or r.get("region") == f["region"]]
+    firms = Counter(r["firm"] for r in recalls).most_common(12)
+    anda = Counter(r.get("account_name") for r in reg.get("approvals", []) if r["type"] == "ANDA" and r.get("account_name"))
+    return _page("approvals.html", "approvals", f=f, rows=rows[:200], total=len(rows), recalls=recalls[:150],
+                 recall_total=len(recalls), firms=firms, anda=anda.most_common(15))
+
+
+@app.route("/markets")
+def markets():
+    f = _args("region", "sort")
+    rows = [r for r in collectors.load()["portfolio"].get("markets", []) if not f["region"] or r["region"] == f["region"]]
+    key = f["sort"] if f["sort"] in ("trials", "phase3", "sponsors", "trials_per_m", "population_m",
+                                      "health_spend_pc", "uhc_index") else "trials"
+    rows = sorted(rows, key=lambda r: -(r.get(key) or 0))
+    return _page("markets.html", "markets", f=f, rows=rows, sort=key)
+
+
+@app.route("/accounts")
+def accounts():
+    f = _args("region", "ta", "kind", "segment", "sort", "q")
+    rows = [a for a in collectors.load()["portfolio"].get("accounts", []) if a.get("ranked")
+            and (not f["region"] or f["region"] in a["regions"])
+            and (not f["ta"] or f["ta"] in a["tas"])
+            and (not f["kind"] or a["kind"] == f["kind"])
+            and (f["segment"] != "regional" or not a["global_key"])
+            and (f["segment"] != "global" or a["global_key"])
+            and (not f["q"] or f["q"].lower() in a["name"].lower())]
+    key = {"cro": "cro_score", "cdmo": "cdmo_score", "trials": "trials"}.get(f["sort"], "score")
+    rows = sorted(rows, key=lambda a: -a[key])
+    page_rows, page, pages = _paginate(rows)
+    return _page("accounts.html", "accounts", f=f, rows=page_rows, total=len(rows), page=page, pages=pages)
+
+
+@app.route("/accounts/<slug>")
+def account(slug):
+    data = collectors.load()
+    acct = next((a for a in data["portfolio"].get("accounts", []) if a["slug"] == slug), None)
+    if not acct:
+        abort(404)
+    rows = sorted((t for t in data.get("trials", []) if t["account_key"] == acct["key"]),
+                  key=lambda t: (-t["phase"], t.get("first_posted") or ""))
+    reg = data.get("registry", {})
+    return _page("account.html", "accounts", a=acct, rows=rows[:120],
+                 news=data.get("account_news", {}).get(slug, []),
+                 regacct=reg.get("accounts", {}).get(slug, {}), foot=reg.get("footprint", {}).get(slug),
+                 cats=[c for c in data["portfolio"].get("catalysts", []) if c["slug"] == slug][:20],
+                 angle=data["briefs"].get("angles", {}).get(slug))
+
+
+@app.route("/biosimilars")
+def biosimilars():
+    f = _args("region", "ta")
+    rows = [b for b in collectors.load()["portfolio"].get("biosimilars", [])
+            if (not f["region"] or f["region"] in b["regions"]) and (not f["ta"] or b["ta"] == f["ta"])]
+    return _page("biosimilars.html", "biosimilars", f=f, rows=rows)
+
+
+@app.route("/market")
+def market():
+    f = _args("topic", "region")
+    data = collectors.load()
+    news = [s for s in data.get("news", []) if (not f["topic"] or s.get("topic") == f["topic"])
+            and (not f["region"] or f["region"] in s.get("regions", []))]
+    rivals = data.get("rivals", [])
+    by_kind = {k: [r for r in rivals if r.get("rival_kind") == k][:15] for k in ("CDMO", "CRO")}
+    counts = Counter(r["rival"] for r in rivals)
+    reg = data.get("registry", {})
+    wiki = [w for w in reg.get("wiki", []) if w.get("last30") is not None]
+    return _page("market.html", "market", f=f, news=news[:config.MAX_PANEL_STORIES], news_total=len(news),
+                 by_kind=by_kind, counts=counts.most_common(), subject=data.get("subject_news", []),
+                 edgar=reg.get("edgar", []), wiki=sorted(wiki, key=lambda w: -w["last30"]),
+                 deals=data.get("deals", [])[:25])
+
+
+@app.route("/voice")
+def voice():
+    return _page("voice.html", "voice", posts=collectors.load().get("voice", [])[:80])
 
 
 @app.route("/sources")
@@ -182,9 +373,9 @@ def sources():
     data = collectors.load()
     rep = data.get("report") or {}
     feeds = rep.get("feeds", [])
-    dead = [f for f in feeds if f.get("status") != 200 or not f.get("items")]
-    return render_template("sources.html", data=data, rep=rep, feeds=feeds, dead=dead,
-                           ai=brain.status())
+    dead = [x for x in feeds if x.get("status") != 200 or not x.get("items")]
+    return _page("sources.html", "sources", rep=rep, feeds=feeds, dead=dead, ai=brain.status(),
+                 conns=data.get("connectors", []))
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +383,7 @@ def sources():
 # ---------------------------------------------------------------------------
 LOCK_FORM = """{% extends "base.html" %}{% block content %}
 <section class="panel narrow"><h2>Run a scan</h2>
-<p>A scan takes about 25 minutes and uses part of the day's free model and YouTube quota.</p>
+<p>A scan takes about 15 minutes and uses part of the day's free model quota.</p>
 {% if message %}<p class="warn">{{ message }}</p>{% endif %}
 <form method="post" action="{{ url_for('refresh') }}">
 <label>Password <input type="password" name="password" autofocus></label>
@@ -202,19 +393,18 @@ LOCK_FORM = """{% extends "base.html" %}{% block content %}
 @app.route("/refresh", methods=["GET", "POST"])
 def refresh():
     key = request.args.get("key", "")
-    if key and _lock_on():                      # cron-job.org path
+    if key and _lock_on():
         ok, msg = _check_password(key)
         if not ok:
             return msg, 403
-        started = _start_scan()
-        return ("scan started" if started else "scan already running"), 202
+        return ("scan started" if _start_scan() else "scan already running"), 202
     if request.method == "POST" and _lock_on():
         ok, msg = _check_password(request.form.get("password", ""))
         if not ok:
-            return render_template_string(LOCK_FORM, message=msg), 403
+            return render_template_string(LOCK_FORM, message=msg, tab=""), 403
         session["scan_ok"] = True
     if not _unlocked():
-        return render_template_string(LOCK_FORM, message="")
+        return render_template_string(LOCK_FORM, message="", tab="")
     _start_scan()
     return redirect(url_for("scan"))
 
@@ -222,18 +412,19 @@ def refresh():
 SCAN_PAGE = """{% extends "base.html" %}{% block content %}
 <section class="panel"><h2>Scan</h2>
 {% if p.running %}<meta http-equiv="refresh" content="10">{% endif %}
-<p><b>Status:</b> {{ "running" if p.running else "idle" }} &middot;
-<b>Stage:</b> {{ p.stage }} {% if p.total %}({{ p.done }} / {{ p.total }}){% endif %}</p>
+<p><b>Status:</b> {{ "running" if p.running else "idle" }} &middot; <b>Stage:</b> {{ p.stage }}
+{% if p.total %}({{ p.done }} / {{ p.total }}){% endif %}</p>
 <p><b>Started:</b> {{ p.started or "-" }} &middot; <b>Finished:</b> {{ p.finished or "-" }}</p>
 {% if p.error %}<p class="warn"><b>Died with:</b> {{ p.error }}</p>{% endif %}
-{% if not p.running %}<p><a class="button" href="{{ url_for('refresh') }}">Run scan now</a></p>{% endif %}
+{% if p.running %}<p class="muted small">Keep this tab open: it refreshes every 10 seconds, which keeps the free server awake.</p>
+{% else %}<p><a class="button" href="{{ url_for('refresh') }}">Run scan now</a></p>{% endif %}
 <pre class="log">{% for line in p.log %}{{ line }}
 {% endfor %}</pre></section>{% endblock %}"""
 
 
 @app.route("/scan")
 def scan():
-    return render_template_string(SCAN_PAGE, p=collectors.PROGRESS)
+    return render_template_string(SCAN_PAGE, p=collectors.PROGRESS, tab="")
 
 
 # ---------------------------------------------------------------------------
@@ -242,12 +433,12 @@ def scan():
 def _plain(title, body):
     return (f"<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(title)}</title>"
             "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-            "<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;max-width:900px;color:#1d2433}"
+            "<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;max-width:920px;color:#1d2433}"
             "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #dde;padding:6px 8px;"
             "text-align:left;vertical-align:top}.bad{color:#b42318;font-weight:600}.ok{color:#05603a}"
             "code{background:#f2f4f7;padding:1px 4px;border-radius:3px}</style></head><body>"
             f"<h1>{html.escape(title)}</h1>{body}"
-            "<p><a href='/'>Home</a> &middot; <a href='/debug'>/debug</a> &middot; "
+            "<p><a href='/'>Overview</a> &middot; <a href='/debug'>/debug</a> &middot; "
             "<a href='/features'>/features</a> &middot; <a href='/sources'>/sources</a></p></body></html>")
 
 
@@ -259,48 +450,49 @@ def debug():
         cell = (f"<span class='ok'>found</span> <code>{html.escape(os.path.relpath(where, BASE))}</code>"
                 if where else "<span class='bad'>MISSING</span>")
         rows.append(f"<tr><td>{name}</td><td>{cell}</td></tr>")
-    env = {k: bool(os.environ.get(k)) for k in
-           ("GEMINI_API_KEY", "YOUTUBE_API_KEY", "SCAN_PASSWORD", "AUTO_SCAN", "DATA_FILE")}
+    env = {k: bool(os.environ.get(k)) for k in ("GEMINI_API_KEY", "YOUTUBE_API_KEY", "SEC_USER_AGENT", "SCAN_PASSWORD",
+                                                "OPENFDA_API_KEY", "NCBI_API_KEY", "AUTO_SCAN", "DATA_FILE")}
     env_rows = "".join(f"<tr><td>{k}</td><td>{'<span class=ok>set</span>' if v else 'not set'}</td></tr>"
                        for k, v in env.items())
     df = collectors.DATA_FILE
     exists = os.path.exists(df)
-    size = os.path.getsize(df) if exists else 0
     ai = brain.status()
-    body = (
-        "<h2>Files</h2><table>" + "".join(rows) + "</table>"
-        "<h2>Environment (values are never shown)</h2><table>" + env_rows + "</table>"
-        f"<h2>State</h2><table><tr><td>Scan lock</td><td>{'on' if _lock_on() else 'off (SCAN_PASSWORD not set)'}</td></tr>"
-        f"<tr><td>Data file</td><td><code>{html.escape(df)}</code>: {'exists, ' + str(size // 1024) + ' KB' if exists else 'not yet written'}</td></tr>"
-        f"<tr><td>Scan</td><td>{html.escape(str(collectors.PROGRESS['stage']))} (running: {collectors.PROGRESS['running']})</td></tr>"
-        f"<tr><td>AI model</td><td>{html.escape(str(ai['model'] or 'not discovered yet'))}</td></tr>"
-        f"<tr><td>AI last error</td><td>{html.escape(ai['last_error'] or '-')}</td></tr>"
-        f"<tr><td>Python</td><td>{html.escape(sys.version.split()[0])}</td></tr>"
-        f"<tr><td>Base folder</td><td><code>{html.escape(BASE)}</code></td></tr></table>")
+    body = ("<h2>Files</h2><table>" + "".join(rows) + "</table>"
+            "<h2>Environment (values are never shown)</h2><table>" + env_rows + "</table>"
+            f"<h2>State</h2><table><tr><td>Scan lock</td><td>{'on' if _lock_on() else 'off (SCAN_PASSWORD not set)'}</td></tr>"
+            f"<tr><td>Data file</td><td><code>{html.escape(df)}</code>: "
+            f"{('exists, ' + str(os.path.getsize(df) // 1024) + ' KB') if exists else 'not yet written'}</td></tr>"
+            f"<tr><td>Scan</td><td>{html.escape(str(collectors.PROGRESS['stage']))} (running: {collectors.PROGRESS['running']})</td></tr>"
+            f"<tr><td>AI model</td><td>{html.escape(str(ai['model'] or 'not discovered yet'))}</td></tr>"
+            f"<tr><td>AI last error</td><td>{html.escape(ai['last_error'] or '-')}</td></tr>"
+            f"<tr><td>Python</td><td>{html.escape(sys.version.split()[0])}</td></tr></table>")
     return _plain("Debug", body)
 
 
 @app.route("/features")
 def features():
     modules = {"app.py": BUILD, "config.py": config.BUILD, "lens.py": lens.BUILD,
-               "collectors.py": collectors.BUILD, "streams.py": streams.BUILD,
-               "brain.py": brain.BUILD}
-    for f in ("test_lens.py", "base.html", "home.html", "view.html", "sources.html", "style.css"):
+               "portfolio.py": portfolio.BUILD, "trials.py": trials.BUILD, "registries.py": registries.BUILD,
+               "collectors.py": collectors.BUILD, "streams.py": streams.BUILD, "brain.py": brain.BUILD}
+    for f in ["test_lens.py"] + TEMPLATES + ["style.css"]:
         modules[f] = _stamp_of(f) or "MISSING"
-    stamps = set(modules.values())
     verdict = ("<p class='ok'><b>All build stamps match.</b> What you uploaded is what is running.</p>"
-               if len(stamps) == 1 else
-               "<p class='bad'><b>BUILD STAMPS DO NOT MATCH.</b> Some files on GitHub are from a "
-               "different release. Re-upload every file before debugging anything else.</p>")
+               if len(set(modules.values())) == 1 else
+               "<p class='bad'><b>BUILD STAMPS DO NOT MATCH.</b> Some files are from a different release. "
+               "Re-upload every file before debugging anything else.</p>")
     rows = "".join(f"<tr><td>{k}</td><td class='{'ok' if v == BUILD else 'bad'}'>{html.escape(str(v))}</td></tr>"
                    for k, v in modules.items())
-    feats = ("<h2>Features in this build</h2><ul>"
-             "<li>APMEA grid: World, Asia Pacific (rollup) + China, India &amp; South Asia, Rest of APAC; Middle East &amp; Africa</li>"
-             "<li>Three panels per cell: industry signal, competitor watch, practitioner voice</li>"
-             f"<li>{sum(1 for c in config.COMPETITORS if c.get('star'))} competitor searches; "
+    feats = ("<h2>This build</h2><ul>"
+             "<li>Biopharma services edition: therapy areas, molecules, target accounts (CRO and CDMO fit), "
+             "biosimilars, CDMO &amp; CRO market, practitioner voice</li>"
+             "<li>GLP-1 tracker sources added: openFDA (Drugs@FDA, NDC, FAERS, recalls), SEC EDGAR, PubMed, "
+             "Health Canada DPD, Wikimedia pageviews, World Bank / WHO, YouTube comments, deal terms from news; "
+             "new tabs Catalysts, Approvals &amp; quality, Markets</li>"
+             f"<li>Pipeline: live ClinicalTrials.gov, {sum(len(r['countries']) for r in config.REGIONS)} APMEA countries, "
+             f"{len(config.THERAPY_AREAS)} therapy areas</li>"
+             f"<li>{sum(1 for c in config.COMPETITORS if c.get('star'))} rival searches; "
              f"{len(config.PUBLICATIONS)} site-scoped publications; {len(config.DIRECT_FEEDS)} direct feeds (unverified)</li>"
-             "<li>Gemini: vocabulary learning, near-miss rescue, company spotting, post screening, briefs</li>"
-             "<li>Scan lock with cron key; checkpoint saves after every brief</li></ul>")
+             "<li>Weekly scan; scan lock with cron key; checkpoint saves</li></ul>")
     return _plain("Features", verdict + "<table>" + rows + "</table>" + feats)
 
 
@@ -308,8 +500,7 @@ def features():
 def test_ai():
     res = brain.test_call()
     ok = bool(res.get("reply"))
-    body = (f"<p class='{'ok' if ok else 'bad'}'><b>{'Model call succeeded' if ok else 'Model call failed'}</b></p>"
-            "<table>"
+    body = (f"<p class='{'ok' if ok else 'bad'}'><b>{'Model call succeeded' if ok else 'Model call failed'}</b></p><table>"
             f"<tr><td>Key set</td><td>{brain.status()['key_set']}</td></tr>"
             f"<tr><td>Model</td><td>{html.escape(str(res.get('model')))}</td></tr>"
             f"<tr><td>Settings accepted</td><td>{html.escape(str(res.get('profile')))}</td></tr>"
@@ -320,37 +511,36 @@ def test_ai():
 
 
 FIND_PAGE = """{% extends "base.html" %}{% block content %}
-<section class="panel"><h2>Find an item</h2>
-<form method="get"><input name="q" value="{{ q }}" placeholder="words from a headline, or a URL" size="50">
+<section class="panel"><h2>Find</h2>
+<form method="get"><input name="q" value="{{ q }}" placeholder="headline words, NCT ID, molecule or sponsor" size="50">
 <button type="submit">Find</button></form>
 {% if q %}
-<p>Collected and <b>kept</b>: {{ kept|length }} &middot; collected but <b>rejected</b>: {{ rejected|length }}
-&middot; competitor panel: {{ rivals|length }} &middot; practitioner panel: {{ voice|length }}</p>
-<p class="muted">Nothing anywhere means a collection problem. Rejected means a scoring problem. Kept but in the
-wrong cell means a routing problem.</p>
-{% for group, rows in [("Kept", kept), ("Competitor", rivals), ("Practitioner", voice), ("Rejected", rejected)] %}
-{% if rows %}<h3>{{ group }}</h3><table class="tbl">
-<tr><th>Headline</th><th>Source</th><th>Score</th><th>Filed into</th><th>Why</th></tr>
-{% for r in rows[:50] %}<tr><td><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a></td>
-<td>{{ r.source }}</td><td>{{ r.score }}{% if r.kind %} / bar {{ bars.get(r.kind, "") }}{% endif %}</td>
-<td>{{ (r.regions or [])|map("replace","global","World")|join(", ") }}{% if r.categories %} &times; {{ r.categories|join(", ") }}{% endif %}</td>
-<td class="tags">{% for w in (r.why or []) %}<span class="tag">{{ w }}</span>{% endfor %}</td></tr>{% endfor %}
-</table>{% endif %}{% endfor %}
-{% endif %}</section>{% endblock %}"""
+<p>Trials: {{ trials|length }} &middot; news kept: {{ kept|length }} &middot; rejected: {{ rejected|length }}
+&middot; competitor: {{ rivals|length }}</p>
+<p class="muted small">Nothing anywhere means a collection problem. Rejected means a scoring problem.</p>
+{% if trials %}<h3>Trials</h3><table class="tbl"><tr><th>Trial</th><th>Sponsor</th><th>Area</th><th>Molecule</th><th>Kind</th><th>Regions</th></tr>
+{% for t in trials[:50] %}<tr><td><a href="https://clinicaltrials.gov/study/{{ t.nct }}" target="_blank" rel="noopener">{{ t.nct }}</a> {{ t.title }}</td>
+<td>{{ t.account_alias or t.sponsor }}</td><td>{{ TA_LABEL[t.ta] }}</td><td>{{ t.lead }} ({{ MOD_LABEL[t.modality] }})</td><td>{{ t.kind }}</td>
+<td>{{ t.regions|labels(REGION_LABEL)|join(', ') }}</td></tr>{% endfor %}</table>{% endif %}
+{% for group, rows in [("Kept", kept), ("Competitor", rivals), ("Rejected", rejected)] %}{% if rows %}
+<h3>{{ group }}</h3><table class="tbl"><tr><th>Headline</th><th>Source</th><th>Score</th><th>Why</th></tr>
+{% for r in rows[:50] %}<tr><td><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a></td><td>{{ r.source }}</td>
+<td>{{ r.score }}</td><td class="tags">{% for w in (r.why or []) %}<span class="tag">{{ w }}</span>{% endfor %}</td></tr>{% endfor %}
+</table>{% endif %}{% endfor %}{% endif %}</section>{% endblock %}"""
 
 
 @app.route("/find")
 def find():
     q = (request.args.get("q") or "").strip()
     data = collectors.load()
-    match = lambda rows: [r for r in rows if q.lower() in (r.get("title", "") + " " + r.get("url", "")).lower()]
-    return render_template_string(
-        FIND_PAGE, q=q,
-        kept=match(data.get("news", [])) if q else [],
-        rivals=match(data.get("rivals", [])) if q else [],
-        voice=match(data.get("voice", [])) if q else [],
-        rejected=match(data.get("rejected", [])) if q else [],
-        bars=lens.THRESHOLDS)
+    ql = q.lower()
+    match = lambda rows: [r for r in rows if ql in (r.get("title", "") + " " + r.get("url", "")).lower()]
+    tmatch = [t for t in data.get("trials", []) if ql in " ".join(
+        str(t.get(k) or "") for k in ("nct", "title", "sponsor", "lead")).lower()] if q else []
+    return render_template_string(FIND_PAGE, q=q, tab="", trials=tmatch,
+                                  kept=match(data.get("news", [])) if q else [],
+                                  rivals=match(data.get("rivals", [])) if q else [],
+                                  rejected=match(data.get("rejected", [])) if q else [])
 
 
 @app.route("/api/data")
@@ -367,16 +557,12 @@ def healthz():
 def static_file(fname):
     if os.path.splitext(fname)[1].lower() not in SERVABLE or ".." in fname:
         abort(404)
-    for folder in (os.path.join(BASE, "static"), BASE):
+    for folder in (BASE, os.path.join(BASE, "static")):
         if os.path.isfile(os.path.join(folder, fname)):
             return send_from_directory(folder, fname)
     abort(404)
 
 
-# ---------------------------------------------------------------------------
-# Catch-all error page: hand-written, because the commonest failure is a
-# missing template.
-# ---------------------------------------------------------------------------
 @app.errorhandler(Exception)
 def _on_error(exc):
     if isinstance(exc, HTTPException):
@@ -389,7 +575,7 @@ def _on_error(exc):
     body = (f"<p class='bad'><b>{html.escape(type(exc).__name__)}:</b> {html.escape(str(exc)[:500])}</p>"
             f"<p>Page: <code>{html.escape(request.path)}</code></p>"
             "<h2>What the server can see</h2><table>" + found + "</table>"
-            "<p>If a template is missing, upload it (into <code>templates/</code> or the top folder; both work).</p>")
+            "<p>Upload any missing file to the top level of the repository.</p>")
     return _plain("Something broke", body), 500
 
 

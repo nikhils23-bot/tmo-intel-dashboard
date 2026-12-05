@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Biosimilars · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Biosimilars</h1>
+  <p class="muted">Active biosimilar trials with APMEA sites, grouped by the reference biologic they copy. The developer count is how crowded each race is.</p>
+</div></section>
+
+{% set b = briefs.biosimilars %}
+<section class="theread"><h2 class="kicker">The read</h2>
+  {% if b %}<p class="lede">{{ b.read }}</p>
+    {% if b.implications %}<ul>{% for i in b.implications %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+    {% if b.watch %}<p class="watch"><b>Watch next:</b> {{ b.watch }}</p>{% endif %}
+  {% else %}<p class="muted">Written at the end of each scan.</p>{% endif %}
+</section>
+
+<form class="filters" method="get">
+  <label>Region <select name="region"><option value="">All APMEA</option>
+    {% for r in REGIONS %}<option value="{{ r.key }}" {% if f.region == r.key %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></label>
+  <label>Therapy area <select name="ta"><option value="">All</option>
+    {% for t in TAS %}<option value="{{ t.key }}" {% if f.ta == t.key %}selected{% endif %}>{{ t.label }}</option>{% endfor %}</select></label>
+  <button type="submit">Apply</button> <a class="small" href="{{ url_for('biosimilars') }}">Clear</a>
+</form>
+
+<section class="panel">
+  {% if not rows %}<p class="muted">No biosimilar trials match.</p>{% else %}
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Reference biologic</th><th>Therapy area</th><th>Developers</th><th>Active trials</th><th>Most advanced phase</th><th>Registered in Canada (Health Canada)</th><th>Developers (most advanced first)</th></tr>
+    {% for r in rows %}
+    <tr><td><b>{{ r.reference|capitalize }}</b></td><td>{{ TA_LABEL[r.ta] }}</td><td><b>{{ r.developers }}</b></td><td>{{ r.trials }}</td>
+      <td>Phase {{ '%g'|format(r.max_phase) }}</td>
+      <td class="small">{% if r.canada %}{{ r.canada.marketed }} marketed of {{ r.canada.products|length }}{% if r.canada.capped %}+{% endif %} products;
+        {{ r.canada.companies[:5]|join(', ') }}{% if r.canada.companies|length > 5 %} +{{ r.canada.companies|length - 5 }}{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td class="small">{% for d in r.devs[:8] %}<a href="{{ url_for('account', slug=d.slug) }}">{{ d.name }}</a> ({{ d.phase_label }}; {{ d.regions|labels(REGION_LABEL)|join(', ') }}){% if not loop.last %} · {% endif %}{% endfor %}{% if r.devs|length > 8 %} · +{{ r.devs|length - 8 }} more{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+  <p class="muted small">A trial counts as biosimilar when it says "biosimilar", or names a reference biologic together with an equivalence or similarity design.
+  The Canada column shows how many products with that active ingredient are on file in Health Canada's Drug Product Database
+  (originator and biosimilars, capped at 10 per molecule), as a read on how crowded a reference market already is. Generic bioequivalence studies are kept separate (see Molecules, type "Generic / BE"). Many Indian and Chinese biosimilar studies are registered only in CTRI or China's CDE registry, so this view undercounts them.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}Therapy areas · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<section class="intro"><div>
+  <h1>Therapy areas</h1>
+  <p class="muted">Active industry-sponsored trials with APMEA sites, grouped by the disease they target.
+  Each card links to the area's molecules, sponsors and read.</p>
+</div></section>
+
+<div class="cards">
+{% for ta in TAS %}
+  {% set s = (port.tas or {}).get(ta.key) %}
+  {% if s and s.trials %}
+  <article class="card">
+    <h2><a href="{{ url_for('therapy_area', ta=ta.key) }}">{{ ta.label }}</a></h2>
+    <div class="mini-kpis">
+      <span><b>{{ s.trials|num }}</b> trials</span>
+      <span><b>{{ s.molecules|num }}</b> molecules</span>
+      <span><b>{{ s.sponsors|num }}</b> sponsors</span>
+      <span><b>{{ s.new }}</b> new in 90 days</span>
+    </div>
+    {% set pm = s.phase_mix %}{% set tot = s.trials %}
+    <div class="stack" title="Phase mix">
+      {% for key, lab in [('early','Early 1'),('1','Ph 1'),('2','Ph 2'),('3','Ph 3')] %}
+        {% set n = pm.get(key, 0) %}{% if n %}<span class="seg p{{ key }}" style="width: {{ (100 * n / tot)|round(1) }}%">{{ lab }} {{ n }}</span>{% endif %}
+      {% endfor %}
+    </div>
+    <p class="small"><b>Top modalities:</b>
+      {% for m, n in s.modality_mix.items() %}{% if loop.index <= 3 %}{{ MOD_LABEL[m] }} ({{ n }}){% if not loop.last and loop.index < 3 %}, {% endif %}{% endif %}{% endfor %}</p>
+    <p class="small"><b>Top sponsors:</b>
+      {% for name, slug, n in s.top_sponsors[:4] %}<a href="{{ url_for('account', slug=slug) }}">{{ name }}</a> ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% set b = (briefs.ta or {}).get(ta.key) %}
+    {% if b %}<p class="small read-snippet">{{ b.read[:260] }}{% if b.read|length > 260 %}…{% endif %}</p>{% endif %}
+  </article>
+  {% endif %}
+{% else %}
+  <p class="muted">No scan yet.</p>
+{% endfor %}
+</div>
+{% endblock %}

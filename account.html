@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{# BUILD = "2026-12-05.b3" #}
+{% block title %}{{ a.name }} · APMEA Biopharma Services Desk{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('accounts') }}">Target accounts</a> › {{ a.name }}</nav>
+<h1>{{ a.name }}</h1>
+<p class="muted">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}{% if a.rank %} · ranked #{{ a.rank }} of the APMEA accounts{% endif %}</p>
+
+{% if angle %}<section class="theread"><h2 class="kicker">Targeting angle · {{ angle.service }}</h2><p class="lede">{{ angle.angle }}</p></section>{% endif %}
+
+<div class="kpis small-kpis">
+  <div><b>{{ a.trials }}</b><span>Active APMEA trials</span></div>
+  <div><b>{{ a.molecules }}</b><span>Lead molecules</span></div>
+  <div><b>{{ a.late_molecules }}</b><span>Molecules in phase 2 or 3</span></div>
+  <div><b>{{ a.new_trials }}</b><span>Trials first posted in last 12 months</span></div>
+  <div><b>{{ a.mrct_share|pct }}</b><span>Trials that also run in US/Europe</span></div>
+  <div><b>{{ a.biosimilar_trials }}</b><span>Biosimilar trials</span></div>
+</div>
+
+<div class="two">
+  <section class="panel">
+    <h2>CRO fit: {{ a.cro_score }} / 100</h2>
+    {% for k, v in a.components.cro.items() %}
+      <div class="bar-row"><span class="bar-label">{{ {'activity':'Active trials','momentum':'New trials (12 mo)','late_phase':'Phase 2/3 share','footprint':'APMEA countries','outsourcing':'Outsourcing headroom'}[k] }} <span class="muted">({{ (CRO_W[k]*100)|int }}%)</span></span>
+      <span class="bar"><span style="width: {{ (v*100)|round(1) }}%"></span></span><span class="bar-n">{{ (v*100)|round|int }}</span></div>
+    {% endfor %}
+    <h2 class="mt">CDMO fit: {{ a.cdmo_score }} / 100</h2>
+    {% for k, v in a.components.cdmo.items() %}
+      <div class="bar-row"><span class="bar-label">{{ {'late_molecules':'Phase 2/3 molecules','modality_fit':'Modality fit','new_molecules':'New molecules (12 mo)','outsourcing':'Outsourcing headroom','global_reach':'US/EU trial share'}[k] }} <span class="muted">({{ (CDMO_W[k]*100)|int }}%)</span></span>
+      <span class="bar"><span style="width: {{ (v*100)|round(1) }}%"></span></span><span class="bar-n">{{ (v*100)|round|int }}</span></div>
+    {% endfor %}
+    <p class="muted small">Each bar is the account's position against the most active APMEA sponsor (100). Weights in brackets.</p>
+  </section>
+  <section class="panel">
+    <h2>Where and what</h2>
+    <p class="small"><b>Therapy areas:</b> {% for t, n in a.tas.items() %}{{ TA_LABEL[t] }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <p class="small"><b>Regions:</b> {% for r, n in a.regions.items() %}{{ REGION_LABEL[r] }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <p class="small"><b>APMEA countries:</b> {{ a.countries|countries }}</p>
+    <p class="small"><b>Modalities:</b> {% for m, n in a.modalities.items() %}{{ MOD_LABEL[m] }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <p class="small"><b>Phase mix:</b> {% for k, lab in [('early','Early 1'),('1','Phase 1'),('2','Phase 2'),('3','Phase 3')] %}{{ lab }}: {{ a.phase_mix.get(k, 0) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    <p class="small"><b>Rivals named as trial collaborators:</b>
+      {% if a.partners %}{% for p, n in a.partners %}{{ p }} ({{ n }} trial{{ 's' if n != 1 }}){% if not loop.last %}, {% endif %}{% endfor %}
+      {% else %}none in the registry (most sponsors do not list their CRO){% endif %}</p>
+    {% if news %}<h3>In the news</h3><ul class="compact">
+      {% for s in news %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a><div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}
+    </ul>{% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <h2>US commercial footprint and quality (openFDA)</h2>
+  {% set ap = regacct.get('approvals', []) %}{% set rc = regacct.get('recalls', []) %}
+  <div class="kpis small-kpis">
+    <div><b>{{ ap|selectattr('type', 'in', ['NDA', 'BLA'])|list|length }}</b><span>New US NDA/BLA approvals (18 months)</span></div>
+    <div><b>{{ ap|selectattr('type', 'equalto', 'ANDA')|list|length }}</b><span>New US generic approvals, ANDA (18 months)</span></div>
+    <div><b>{{ foot.ndc if foot and foot.ndc is not none else '-' }}</b><span>US product listings in the NDC directory</span></div>
+    <div><b>{{ (foot.faers|num) if foot and foot.faers is not none else '-' }}</b><span>US adverse-event reports naming it as manufacturer (12 months)</span></div>
+    <div><b>{{ rc|length }}</b><span>US drug recalls (12 months)</span></div>
+  </div>
+  {% if foot %}<p class="muted small">Listings and adverse-event reports were searched as "{{ foot.searched_as }}"; a dash means the lookup failed, and 0 can also mean the company files under another name. Adverse-event report volume is a rough proxy for how widely its products are used, not a safety rate.</p>
+  {% else %}<p class="muted small">Listings and adverse-event reports are looked up for the top {{ 25 }} ranked accounts only.</p>{% endif %}
+  {% if ap %}<table class="tbl"><tr><th>Approval date</th><th>Brand</th><th>Active ingredient</th><th>Application</th></tr>
+    {% for r in ap[:15] %}<tr><td>{{ r.date }}</td><td>{{ r.brand }}</td><td class="small">{{ r.ingredient }}</td><td><a class="src" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.app }}</a></td></tr>{% endfor %}</table>{% endif %}
+  {% if rc %}<h3>Recalls</h3><ul class="compact">{% for r in rc[:8] %}<li>{{ r.date }} · {{ r.classification }} · {{ r.product[:120] }}<div class="meta">{{ r.reason[:160] }}</div></li>{% endfor %}</ul>{% endif %}
+</section>
+
+{% if cats %}
+<section class="panel"><h2>Readouts due (phase 2/3, next 18 months)</h2>
+  <table class="tbl"><tr><th>Primary completion</th><th>Lead molecule</th><th>Phase</th><th>Therapy area</th><th>Trial</th></tr>
+  {% for c in cats %}<tr><td>{{ c.date }}</td><td>{{ c.lead or '-' }}</td><td>{{ c.phase_label }}</td><td>{{ TA_LABEL.get(c.ta, '') }}</td>
+    <td><a class="src" href="https://clinicaltrials.gov/study/{{ c.nct }}" target="_blank" rel="noopener">{{ c.nct }}</a></td></tr>{% endfor %}</table>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Molecules</h2>
+  <table class="tbl"><tr><th>Molecule</th><th>Modality</th><th>Most advanced phase</th><th>Therapy area</th><th>Innovator or biosimilar</th></tr>
+  {% for m in a.top_molecules %}
+    <tr><td><b>{{ m.name }}</b></td><td>{{ MOD_LABEL[m.modality] }}</td><td>Phase {{ '%g'|format(m.phase) if m.phase >= 1 else 'early 1' }}</td>
+      <td>{{ TA_LABEL[m.ta] }}</td><td>{{ m.kind|capitalize }}</td></tr>
+  {% endfor %}</table>
+</section>
+
+<section class="panel">
+  <h2>Active trials with APMEA sites <span class="muted">({{ rows|length }}{% if a.trials > rows|length %} of {{ a.trials }}{% endif %})</span></h2>
+  <div class="grid-scroll"><table class="tbl">
+    <tr><th>Trial</th><th>Phase</th><th>Therapy area</th><th>Lead molecule</th><th>APMEA countries</th><th>Also US/Europe</th><th>First posted</th></tr>
+    {% for t in rows %}
+    <tr><td><a href="https://clinicaltrials.gov/study/{{ t.nct }}" target="_blank" rel="noopener">{{ t.nct }}</a><div class="small">{{ t.title }}</div></td>
+      <td>{{ t.phase_label }}</td><td>{{ TA_LABEL[t.ta] }}</td><td>{{ t.lead or '-' }}</td>
+      <td class="small">{{ t.countries|countries }}</td><td>{{ 'Yes' if t.mrct else 'No' }}</td><td>{{ t.first_posted }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}
