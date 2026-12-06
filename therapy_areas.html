@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-05.b3" #}
+{# BUILD = "2026-12-06.b4" #}
 {% block title %}Therapy areas · APMEA Biopharma Services Desk{% endblock %}
 {% block content %}
 <section class="intro"><div>
@@ -7,6 +7,32 @@
   <p class="muted">Active industry-sponsored trials with APMEA sites, grouped by the disease they target.
   Each card links to the area's molecules, sponsors and read.</p>
 </div></section>
+
+<section class="panel">
+  <h2>Active trials by therapy area and region</h2>
+  <div class="grid-scroll">
+  <table class="grid">
+    <thead><tr><th class="rowhead">Therapy area</th><th>APMEA total</th>
+      {% for r in REGIONS %}<th>{{ r.short }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% set mx = port.matrix or {} %}
+    {% for ta in TAS %}
+      {% set row = mx.get(ta.key) or {} %}
+      <tr>
+        <th class="rowhead"><a href="{{ url_for('therapy_area', ta=ta.key) }}">{{ ta.label }}</a></th>
+        <td class="cell total"><a href="{{ url_for('therapy_area', ta=ta.key) }}">{{ (row.get('all', 0))|num }}</a></td>
+        {% for r in REGIONS %}
+          {% set v = row.get(r.key, 0) %}
+          {% set lvl = 0 if v == 0 else (1 + (3 * v / peak)|round(0, 'floor')|int) %}
+          <td class="cell lvl{{ [lvl, 4]|min }}"><a href="{{ url_for('therapy_area', ta=ta.key) }}?region={{ r.key }}">{{ v|num }}</a></td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">A trial with sites in several regions counts once in each region and once in the total. Click a number for its molecules and sponsors.</p>
+</section>
 
 <div class="cards">
 {% for ta in TAS %}

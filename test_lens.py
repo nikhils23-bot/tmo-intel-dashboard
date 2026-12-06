@@ -12,7 +12,7 @@ import config
 import lens
 import portfolio
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 # --- Therapy area: (conditions, title, expected) ----------------------------
 TA = [
@@ -88,8 +88,17 @@ MODALITY = [
     ("JS001", "", "unknown"),
 ]
 
-# --- Programme kind: (title, interventions_text, expected_kind, expected_ref)
+# --- Programme kind: (title, interventions_text, expected_kind, expected_ref[, sponsor])
 KIND = [
+    ("Ravulizumab versus eculizumab in PNH", "ravulizumab", "innovator", None, "AstraZeneca"),
+    ("Eculizumab equivalence study of ABP 959 vs Soliris", "ABP 959", "biosimilar", "eculizumab", "Amgen"),
+    ("Subcutaneous vs IV pembrolizumab: pharmacokinetic equivalence", "MK-3475A", "innovator", None, "Merck Sharp & Dohme LLC"),
+    ("Ivonescimab versus pembrolizumab in NSCLC", "ivonescimab", "innovator", None, "Akeso"),
+    ("A Study to Compare CT-P47 and Actemra in Rheumatoid Arthritis", "CT-P47", "biosimilar", "tocilizumab", "Celltrion"),
+    ("Trastuzumab deruxtecan versus trastuzumab emtansine", "T-DXd", "innovator", None, "AstraZeneca"),
+    ("Datopotamab deruxtecan vs chemotherapy, comparative study", "Dato-DXd", "innovator", None, "AstraZeneca"),
+    ("Insulin glargine U300 versus glargine U100 comparison", "insulin glargine", "innovator", None, "Sanofi"),
+    ("Semaglutide 7.2 mg versus 2.4 mg", "semaglutide", "innovator", None, "Novo Nordisk A/S"),
     ("A Study of HLX02 vs Herceptin in Breast Cancer: equivalence", "HLX02", "biosimilar", "trastuzumab"),
     ("Proposed biosimilar adalimumab in plaque psoriasis", "BAT-1406", "biosimilar", "adalimumab"),
     ("PK similarity of CT-P41 and US-licensed Prolia", "CT-P41", "biosimilar", "denosumab"),
@@ -263,6 +272,8 @@ def _portfolio_checks(fail):
         ("Akeso merged into one account",
          sum(1 for a in p["accounts"] if a["name"].lower().startswith("akeso")) == 1),
         ("Pfizer flagged global key", any(a["name"] == "Pfizer" and a["global_key"] for a in p["accounts"])),
+        ("one biosimilar trial does not make an innovator 'Innovator + biosimilar'",
+         all(a["kind"] != "Innovator + biosimilar" for a in p["accounts"] if a["biosimilar_trials"] < 2)),
         ("Celltrion is a biosimilar developer",
          any(a["name"].startswith("Celltrion") and a["kind"] == "Biosimilar developer" for a in p["accounts"])),
         ("scores within 0-100", all(0 <= a["score"] <= 100 and 0 <= a["cro_score"] <= 100
@@ -312,9 +323,11 @@ def _run():
         got = lens.modality(name, itype)
         if got != exp:
             fail(f"MODALITY   {name!r} [{itype}] got={got} expected={exp}")
-    for title, ivs, exp, ref in KIND:
+    for row in KIND:
+        title, ivs, exp, ref = row[:4]
+        sponsor = row[4] if len(row) > 4 else ""
         total += 1
-        got = lens.programme_kind(title, ivs)
+        got = lens.programme_kind(title, ivs, (), sponsor)
         if got != (exp, ref):
             fail(f"KIND       {title!r} got={got} expected={(exp, ref)}")
     for raw, exp in MOLECULE:

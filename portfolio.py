@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 import config
 import lens
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 
 def _date(text):
@@ -187,7 +187,7 @@ def accounts(trials, today):
         innov = len(rows) - bios - generic
         share = bios / len(rows)
         kind = ("Biosimilar developer" if share >= 0.5 else
-                "Innovator + biosimilar" if bios else "Innovator")
+                "Innovator + biosimilar" if bios >= config.MIN_BIOSIMILAR_TRIALS_FOR_LABEL else "Innovator")
         countries = sorted({c for t in rows for c in t["countries"] if lens.regions_of_countries([c])})
         partners = Counter(p for t in rows for p in t["partners"])
         raw.append({

@@ -1,4 +1,4 @@
-# BUILD = "2026-10-31.b1"
+# BUILD = "2026-12-06.b4"
 # Optional: Render can read this "blueprint" instead of the manual settings in
 # Part 9 of the brief. Secrets are NOT set here; add them in the Render dashboard.
 services:
@@ -14,8 +14,6 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.4
       - key: GEMINI_API_KEY
-        sync: false
-      - key: YOUTUBE_API_KEY
         sync: false
       - key: SCAN_PASSWORD
         sync: false

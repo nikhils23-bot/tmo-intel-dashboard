@@ -19,7 +19,7 @@ Editing tips
 - A dead source shows up on /sources. Fix it by deleting its line here.
 """
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 # ---------------------------------------------------------------------------
 # 1. Regions (APMEA). Countries use ClinicalTrials.gov spellings; variants are
@@ -223,10 +223,39 @@ REFERENCE_BIOLOGICS = {
 }
 BIOSIMILAR_MARKERS = ["biosimilar", "biosimilars", "proposed biosimilar",
                       "biosimilarity", "similar biological", "follow-on biologic"]
-EQUIVALENCE_MARKERS = ["equivalence", "equivalent", "similarity", "comparative",
-                       "compare the pharmacokinetics", "pharmacokinetic comparison",
-                       "versus eu-sourced", "versus us-sourced", "eu-approved",
-                       "us-licensed", "reference product"]
+# Strict designs: enough on their own when the reference INN is named.
+EQUIVALENCE_MARKERS = ["equivalence", "pharmacokinetic similarity", "pk similarity",
+                       "clinical similarity", "biosimilarity", "eu-sourced", "us-sourced",
+                       "eu-approved", "us-licensed", "eu-authorised", "eu-authorized",
+                       "reference product", "originator"]
+# Comparison words: count only together with a reference BRAND name
+# (biosimilar trials name the brand they copy; innovator trials use the INN).
+COMPARE_WORDS = ["compare", "compared", "comparing", "comparative", "comparison",
+                 "versus", "vs", "vs.", "similarity", "equivalent", "head-to-head"]
+# The originator of each reference biologic (cleaned sponsor keys). Its own
+# trials of the molecule (new formulations, new indications) are innovator work.
+REFERENCE_ORIGINATORS = {
+    "trastuzumab": ["roche", "chugai"], "bevacizumab": ["roche", "chugai"], "rituximab": ["roche", "biogen"],
+    "pertuzumab": ["roche"], "pembrolizumab": ["msd", "merck sharp dohme"], "nivolumab": ["bristol myers squibb", "ono"],
+    "cetuximab": ["merck kgaa", "eli lilly"], "daratumumab": ["johnson & johnson", "janssen"],
+    "pegfilgrastim": ["amgen", "kyowa kirin"], "filgrastim": ["amgen", "kyowa kirin"],
+    "adalimumab": ["abbvie", "eisai"], "etanercept": ["amgen", "pfizer"],
+    "infliximab": ["johnson & johnson", "janssen", "mitsubishi tanabe"], "ustekinumab": ["johnson & johnson", "janssen"],
+    "tocilizumab": ["roche", "chugai"], "secukinumab": ["novartis"], "golimumab": ["johnson & johnson", "janssen", "mitsubishi tanabe"],
+    "omalizumab": ["novartis", "roche"], "vedolizumab": ["takeda"], "guselkumab": ["johnson & johnson", "janssen"],
+    "dupilumab": ["sanofi", "regeneron"], "ocrelizumab": ["roche"], "natalizumab": ["biogen"],
+    "eculizumab": ["alexion", "astrazeneca"], "denosumab": ["amgen", "daiichi sankyo"], "teriparatide": ["eli lilly"],
+    "aflibercept": ["regeneron", "bayer", "sanofi"], "ranibizumab": ["roche", "novartis"],
+    "insulin glargine": ["sanofi"], "insulin aspart": ["novo nordisk"], "insulin lispro": ["eli lilly"],
+    "semaglutide": ["novo nordisk"], "liraglutide": ["novo nordisk"], "dulaglutide": ["eli lilly"],
+    "evolocumab": ["amgen"], "epoetin alfa": ["amgen", "johnson & johnson", "janssen", "kyowa kirin"],
+    "darbepoetin": ["amgen", "kyowa kirin"], "follitropin": ["merck kgaa"],
+}
+# A reference INN inside an ADC name is a different drug (trastuzumab deruxtecan).
+ADC_PAYLOADS = ["deruxtecan", "emtansine", "vedotin", "govitecan", "mertansine", "tesirine",
+                "ozogamicin", "mafodotin", "soravtansine", "tirumotecan", "duocarmazine", "rezetecan"]
+# An account is labelled "Innovator + biosimilar" only with at least this many biosimilar trials.
+MIN_BIOSIMILAR_TRIALS_FOR_LABEL = 2
 GENERIC_MARKERS = ["bioequivalence", "bioequivalent", "generic", "fed conditions",
                    "fasting conditions", "two-way crossover", "2-way crossover"]
 

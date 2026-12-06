@@ -21,7 +21,7 @@ import urllib.request
 
 import config
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -370,13 +370,15 @@ def write_exec_brief(kpis, tas, accounts, news, signals=""):
         "summary for its leadership, using ONLY the data below (live registry counts of active "
         "industry-sponsored trials with APMEA sites, a ranked account list, and recent news). Be "
         "concrete and name therapy areas and companies. Do not invent numbers.\n"
-        'Return JSON only: {"read": "3-5 sentences", "priorities": ["3-4 short, specific '
-        'portfolio or account priorities"], "watch": "the one thing to watch next"}\n\n'
+        'Return JSON only: {"headline": "one sentence, max 20 words, the single most important '
+        'takeaway for a CEO", "read": "3-4 sentences", "priorities": ["3-4 priorities, each starting '
+        'with a verb, max 22 words, naming the account or area"], "watch": "the one thing to watch next"}\n\n'
         f"Totals: {kpis}\n\nTherapy areas:\n{ta_lines}\n\nTop-ranked accounts:\n{acct_lines}\n\n"
         f"Recent news:\n{_lines(news, 25)}\n\nRegistry signals:\n{signals or '- none'}")
-    out = _clean_brief(call(prompt, 1500), ("priorities",))
+    out = _clean_brief(call(prompt, 1500), ("priorities", "headline"))
     if out is not None:
         out["priorities"] = [str(p)[:300] for p in (out.get("priorities") or [])][:4]
+        out["headline"] = str(out.get("headline") or "")[:200]
     return out
 
 

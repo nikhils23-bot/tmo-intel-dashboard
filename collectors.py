@@ -32,7 +32,7 @@ import registries
 import streams
 import trials
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 DATA_FILE = os.environ.get("DATA_FILE", "data.json")
 _save_lock = threading.Lock()

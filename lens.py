@@ -13,7 +13,7 @@ import re
 
 import config
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 _WORD_RE = {}
 
@@ -175,14 +175,42 @@ def therapy_area(conditions, keywords=(), title=""):
     return "other"
 
 
-def programme_kind(title, interventions_text, conditions=()):
-    """("biosimilar" | "generic" | "innovator", reference_inn_or_None)."""
+_ADC_RE = re.compile(r"\b[a-z]+mab[\s-]+(" + "|".join(config.ADC_PAYLOADS) + r")\b")
+
+
+def _is_originator(ref, sponsor):
+    if not ref or not sponsor:
+        return False
+    key, alias = sponsor_key(sponsor)
+    names = {key, sponsor_key(alias)[0] if alias else key}
+    for orig in config.REFERENCE_ORIGINATORS.get(ref, []):
+        ok = sponsor_key(orig)[0]
+        if any(n == ok or n.startswith(ok + " ") for n in names if n):
+            return True
+    return False
+
+
+def programme_kind(title, interventions_text, conditions=(), sponsor=""):
+    """("biosimilar" | "generic" | "innovator", reference_inn_or_None).
+
+    Biosimilar when the text says "biosimilar"; or names the reference BRAND
+    together with a comparison word; or names the reference INN together with
+    a strict equivalence design. Never when the sponsor is the molecule's
+    originator (its own new formulations and indications), and a reference
+    INN inside an ADC name (trastuzumab deruxtecan) does not count."""
     text = f"{title} {interventions_text} {' '.join(conditions)}".lower()
-    ref = _reference_in(text)
-    if any(m in text for m in config.BIOSIMILAR_MARKERS):
+    scan = _ADC_RE.sub(" ", text)
+    ref = _reference_in(scan)
+    if ref and _is_originator(ref, sponsor):
+        return "innovator", None
+    if any(m in scan for m in config.BIOSIMILAR_MARKERS):
         return "biosimilar", ref
-    if ref and any(m in text for m in config.EQUIVALENCE_MARKERS):
-        return "biosimilar", ref
+    if ref:
+        brands = config.REFERENCE_BIOLOGICS[ref][1]
+        brand_named = any(hit(scan, b) for b in brands)
+        compared = any(hit(scan, w) for w in config.COMPARE_WORDS)
+        if (brand_named and compared) or any(m in scan for m in config.EQUIVALENCE_MARKERS):
+            return "biosimilar", ref
     if any(m in text for m in config.GENERIC_MARKERS):
         return "generic", ref
     return "innovator", None
@@ -388,7 +416,7 @@ def annotate_trial(t):
     iv_text = " ".join([iv.get("name", "") + " " + " ".join(iv.get("other") or []) for iv in ivs])
     mols = molecules_of(ivs)
     lead = lead_molecule(mols)
-    kind, ref = programme_kind(t.get("title", ""), iv_text, t.get("conditions") or [])
+    kind, ref = programme_kind(t.get("title", ""), iv_text, t.get("conditions") or [], t.get("sponsor", ""))
     ta = therapy_area(t.get("conditions") or [], t.get("keywords") or [], t.get("title", ""))
     if ta == "other" and ref:
         ta = config.REFERENCE_BIOLOGICS[ref][0]

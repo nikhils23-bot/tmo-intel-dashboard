@@ -31,7 +31,7 @@ import registries
 import streams
 import trials
 
-BUILD = "2026-12-05.b3"
+BUILD = "2026-12-06.b4"
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -196,21 +196,57 @@ def _page(template, tab, **kw):
 # ---------------------------------------------------------------------------
 @app.route("/")
 def overview():
+    """The CXO landing page: headline, priorities, where to play, who to target, what to watch."""
+    import datetime as _dt
     data = collectors.load()
-    port = data["portfolio"]
-    top = [a for a in port.get("accounts", []) if a.get("ranked")][:10]
-    fresh = [m for m in port.get("molecules", []) if m.get("new")][:12]
-    peak = max([v for row in (port.get("matrix") or {}).values() for k, v in row.items() if k != "all"] or [1]) or 1
-    cats = port.get("catalysts", [])[:8]
+    port, reg = data["portfolio"], data.get("registry", {})
+    k = port.get("kpis") or {}
+    today = _dt.date.today()
+    cats = port.get("catalysts", [])
+    d90, d180 = (today + _dt.timedelta(days=90)).isoformat(), (today + _dt.timedelta(days=180)).isoformat()
+    soon = [c for c in cats if c["date"] <= d90]            # catalysts are already in date order
+    p3 = [c for c in soon if (c.get("phase") or 0) >= 3]
+    soon = sorted((p3 + [c for c in soon if c not in p3])[:6], key=lambda c: c["date"])
+    ranked = [a for a in port.get("accounts", []) if a.get("ranked")]
+    tas = port.get("tas", {})
+    where = []
+    for ta in config.THERAPY_AREAS:
+        t = tas.get(ta["key"])
+        if not t or not t["trials"] or ta["key"] == "other":
+            continue
+        reg_n = t.get("regions", {})
+        tot_assign = sum(reg_n.values()) or 1
+        pm = t.get("phase_mix", {})
+        where.append({"key": ta["key"], "label": ta["label"], "total": t["trials"], "new": t["new"],
+                      "late_pct": (pm.get("2", 0) + pm.get("3", 0)) / t["trials"],
+                      "segs": [(r["key"], reg_n.get(r["key"], 0), reg_n.get(r["key"], 0) / tot_assign)
+                               for r in config.REGIONS if reg_n.get(r["key"])]})
+    where.sort(key=lambda w: -w["total"])
+    peak = max([w["total"] for w in where] or [1])
     conns = data.get("connectors", [])
-    return _page("overview.html", "overview", top=top, fresh=fresh, peak=peak, cats=cats,
+    eb = (data.get("briefs") or {}).get("exec") or {}
+    headline = eb.get("headline") or (eb.get("read", "").split(". ")[0].rstrip(".") + "." if eb.get("read") else "")
+    approvals = [r for r in reg.get("approvals", []) if r.get("account_slug") and r["type"] in ("NDA", "BLA")]
+    recalls = reg.get("recalls", [])
+    return _page("overview.html", "overview", k=k, headline=headline, eb=eb,
+                 late_pct=(k.get("late_stage", 0) / k["trials"]) if k.get("trials") else 0,
+                 readouts_6m=sum(1 for c in cats if c["date"] <= d180), readouts_3m=sum(1 for c in cats if c["date"] <= d90),
+                 soon=soon, where=where, peak=peak, ranked_n=len(ranked),
+                 cro_top=sorted(ranked, key=lambda a: -a["cro_score"])[:5],
+                 cdmo_top=sorted(ranked, key=lambda a: -a["cdmo_score"])[:5],
+                 bios_top=[a for a in ranked if a["kind"] == "Biosimilar developer"][:5],
+                 approvals=approvals, recall_n=len(recalls),
+                 recall_firms=Counter(r["firm"] for r in recalls).most_common(3),
+                 deals=data.get("deals", [])[:3], rivals=data.get("rivals", [])[:4],
                  conns_live=sum(1 for c in conns if c.get("state") == "live"), conns_total=len(conns),
-                 rivals=data.get("rivals", [])[:6], subject=data.get("subject_news", [])[:5])
+                 week=today.strftime("%d %b %Y"))
 
 
 @app.route("/therapy-areas")
 def therapy_areas():
-    return _page("therapy_areas.html", "therapy_areas")
+    port = collectors.load()["portfolio"]
+    peak = max([v for row in (port.get("matrix") or {}).values() for kk, v in row.items() if kk != "all"] or [1]) or 1
+    return _page("therapy_areas.html", "therapy_areas", peak=peak)
 
 
 @app.route("/therapy-areas/<ta>")

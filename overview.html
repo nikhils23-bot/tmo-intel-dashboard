@@ -1,115 +1,102 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-05.b3" #}
+{# BUILD = "2026-12-06.b4" #}
 {% block content %}
-{% set k = port.kpis or {} %}
-<section class="intro">
-  <div>
-    <h1>Overview</h1>
-    <p class="muted">{% if data.generated %}Weekly scan of the APMEA biopharma pipeline, its sponsors and the CDMO &amp; CRO market.
-    {% if conns_total %}<a href="{{ url_for('sources') }}">{{ conns_live }} of {{ conns_total }} live connectors</a>.{% endif %}
-    {% else %}No scan yet. The first one starts automatically and takes about 15 minutes.{% endif %}</p>
+<section class="hero">
+  <div class="hero-meta">
+    <span>Weekly brief · week of {{ week }}</span>
+    {% if conns_total %}<a href="{{ url_for('sources') }}">{{ conns_live }} of {{ conns_total }} live sources</a>{% endif %}
+    {% if not PROGRESS.running %}<a href="{{ url_for('refresh') }}">Refresh</a>{% endif %}
   </div>
-  {% if not PROGRESS.running %}<a class="button" href="{{ url_for('refresh') }}">Run scan now</a>{% endif %}
+  {% if not data.generated %}
+    <h1 class="headline">The first scan is running. This page fills in about 15 minutes from now.</h1>
+  {% else %}
+    <h1 class="headline">{{ headline or 'APMEA biopharma services: the weekly read' }}</h1>
+    {% if eb.read %}<p class="hero-read">{{ eb.read }}</p>{% endif %}
+    {% if eb.priorities %}
+    <div class="priority-grid">
+      {% for p in eb.priorities %}<div class="pcard"><span class="pnum">{{ loop.index }}</span><p>{{ p }}</p></div>{% endfor %}
+    </div>
+    {% endif %}
+    {% if eb.watch %}<p class="watch"><b>Watch next:</b> {{ eb.watch }}</p>{% endif %}
+  {% endif %}
 </section>
 
-<div class="kpis">
-  <div><b>{{ (k.trials or 0)|num }}</b><span>Active industry trials with APMEA sites</span></div>
-  <div><b>{{ (k.molecules or 0)|num }}</b><span>Lead molecules in those trials</span></div>
-  <div><b>{{ (k.accounts or 0)|num }}</b><span>Sponsors (potential accounts)</span></div>
-  <div><b>{{ (k.late_stage or 0)|num }}</b><span>Trials in phase 2 or 3</span></div>
-  <div><b>{{ (k.new_quarter or 0)|num }}</b><span>Trials first posted in the last 90 days</span></div>
-  <div><b>{{ (k.biosimilar_trials or 0)|num }}</b><span>Biosimilar trials</span></div>
-  <div><b>{{ k.countries or 0 }}</b><span>APMEA countries with sites</span></div>
+<div class="kpis cxo">
+  <div><b>{{ (k.trials or 0)|num }}</b><span>Active industry trials with APMEA sites</span><em>{{ late_pct|pct }} in phase 2 or 3</em></div>
+  <div><b>{{ (k.new_quarter or 0)|num }}</b><span>New trials in the last 90 days</span><em>Pipeline momentum</em></div>
+  <div><b>{{ readouts_6m|num }}</b><span>Phase 2/3 readouts due in 6 months</span><em>{{ readouts_3m|num }} within 3 months</em></div>
+  <div><b>{{ ranked_n|num }}</b><span>Ranked target accounts</span><em>of {{ (k.accounts or 0)|num }} sponsors running trials</em></div>
+  <div><b>{{ approvals|length }}</b><span>New US approvals for APMEA accounts</span><em>NDA/BLA, last 18 months</em></div>
+  <div><b>{{ recall_n }}</b><span>US drug recalls by APMEA firms</span><em>Last 12 months: quality openings</em></div>
 </div>
 
-{% set b = briefs.exec %}
-<section class="theread">
-  <h2 class="kicker">The read · executive summary</h2>
-  {% if b %}
-    <p class="lede">{{ b.read }}</p>
-    {% if b.priorities %}<h3>Priorities this week</h3><ol>{% for p in b.priorities %}<li>{{ p }}</li>{% endfor %}</ol>{% endif %}
-    {% if b.watch %}<p class="watch"><b>Watch next:</b> {{ b.watch }}</p>{% endif %}
-  {% else %}<p class="muted">The summary is written at the end of each scan.</p>{% endif %}
-</section>
-
 <section class="panel">
-  <h2>Where the pipeline is: active trials by therapy area and region</h2>
-  <div class="grid-scroll">
-  <table class="grid">
-    <thead><tr><th class="rowhead">Therapy area</th><th>APMEA total</th>
-      {% for r in REGIONS %}<th>{{ r.short }}</th>{% endfor %}</tr></thead>
-    <tbody>
-    {% set mx = port.matrix or {} %}
-    {% for ta in TAS %}
-      {% set row = mx.get(ta.key) or {} %}
-      <tr>
-        <th class="rowhead"><a href="{{ url_for('therapy_area', ta=ta.key) }}">{{ ta.label }}</a></th>
-        <td class="cell total"><a href="{{ url_for('therapy_area', ta=ta.key) }}">{{ (row.get('all', 0))|num }}</a></td>
-        {% for r in REGIONS %}
-          {% set v = row.get(r.key, 0) %}
-          {% set lvl = 0 if v == 0 else (1 + (3 * v / peak)|round(0, 'floor')|int) %}
-          <td class="cell lvl{{ [lvl, 4]|min }}"><a href="{{ url_for('therapy_area', ta=ta.key) }}?region={{ r.key }}">{{ v|num }}</a></td>
-        {% endfor %}
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <div class="panel-head">
+    <h2>Where to play: therapy areas by active trials, and where they run</h2>
+    <a class="small" href="{{ url_for('therapy_areas') }}">Full therapy-area × region table →</a>
   </div>
-  <p class="muted small">A trial with sites in several regions counts once in each region and once in the total. Click a number to see its molecules and sponsors.</p>
+  <div class="legend" aria-label="Regions">
+    {% for r in REGIONS %}<span><i class="sw r{{ loop.index }}"></i>{{ r.label }}</span>{% endfor %}
+  </div>
+  <div class="where">
+    <div class="where-row where-head"><span>Therapy area</span><span></span><span>Trials</span><span>Phase 2/3</span><span>New (90 days)</span></div>
+    {% set rindex = {} %}{% for r in REGIONS %}{% set _ = rindex.update({r.key: loop.index}) %}{% endfor %}
+    {% for w in where %}
+    <a class="where-row" href="{{ url_for('therapy_area', ta=w.key) }}">
+      <span class="where-label">{{ w.label }}</span>
+      <span class="stackbar" style="width: {{ (100 * w.total / peak)|round(1) }}%">
+        {% for rk, n, share in w.segs %}<i class="r{{ rindex[rk] }}" style="flex: {{ share }}" title="{{ REGION_LABEL[rk] }}: {{ n|num }} trials"></i>{% endfor %}
+      </span>
+      <span class="num">{{ w.total|num }}</span><span class="num">{{ w.late_pct|pct }}</span><span class="num">{{ w.new|num }}</span>
+    </a>
+    {% else %}<p class="muted">No data yet.</p>{% endfor %}
+  </div>
+  <p class="muted small">Bar length is the number of active trials. Colours show where those trials have sites; a trial running in several regions is shared across them.
+  Hover a segment for its count. "Other / unspecified" is left out here.</p>
 </section>
 
+<h2 class="section-title">Who to target</h2>
+<div class="three">
+  {% for title, sub, rows, key in [('Clinical research (PPD fit)', 'Ranked by CRO fit', cro_top, 'cro_score'),
+                                   ('Development & manufacturing (Patheon fit)', 'Ranked by CDMO fit', cdmo_top, 'cdmo_score'),
+                                   ('Biosimilar developers', 'Ranked by overall priority', bios_top, 'score')] %}
+  <section class="panel target">
+    <h3>{{ title }}</h3><p class="muted small">{{ sub }}</p>
+    <ol class="target-list">
+    {% for a in rows %}
+      <li><div class="t-top"><a href="{{ url_for('account', slug=a.slug) }}"><b>{{ a.name }}</b></a><span class="pill">{{ a[key] }}</span></div>
+        <div class="meta">{{ a.trials }} active APMEA trials · {{ a.late_molecules }} phase 2/3 molecules{% if a.global_key %} · global key account{% endif %}</div>
+        {% set ang = (briefs.angles or {}).get(a.slug) %}{% if ang %}<div class="angle">{{ ang.angle }}</div>{% endif %}</li>
+    {% else %}<li class="muted">None yet.</li>{% endfor %}
+    </ol>
+  </section>
+  {% endfor %}
+</div>
+<p class="small"><a href="{{ url_for('accounts') }}">All target accounts, filters and how the scores work →</a></p>
+
+<h2 class="section-title">What to watch</h2>
 <div class="two">
   <section class="panel">
-    <h2>Top target accounts</h2>
-    <table class="tbl">
-      <tr><th>#</th><th>Account</th><th>Active APMEA trials</th><th>CRO fit (0–100)</th><th>CDMO fit (0–100)</th><th>Priority (average)</th></tr>
-      {% for a in top %}
-      <tr>
-        <td>{{ a.rank }}</td>
-        <td><a href="{{ url_for('account', slug=a.slug) }}"><b>{{ a.name }}</b></a>
-          <div class="meta">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}</div>
-          {% set ang = (briefs.angles or {}).get(a.slug) %}{% if ang %}<div class="angle">{{ ang.angle }}</div>{% endif %}</td>
-        <td>{{ a.trials }}</td><td>{{ a.cro_score }}</td><td>{{ a.cdmo_score }}</td><td><b>{{ a.score }}</b></td>
-      </tr>
-      {% else %}<tr><td colspan="6" class="muted">No accounts yet.</td></tr>{% endfor %}
-    </table>
-    <p class="small"><a href="{{ url_for('accounts') }}">All accounts, with filters →</a></p>
+    <div class="panel-head"><h3>Readouts in the next 90 days</h3><a class="small" href="{{ url_for('catalysts') }}?months=3">All {{ readouts_3m|num }} →</a></div>
+    <ul class="compact">
+    {% for c in soon %}
+      <li><b>{{ c.date }}</b> · <a href="{{ url_for('account', slug=c.slug) }}">{{ c.sponsor }}</a> · {{ c.lead or '-' }}
+        <div class="meta">{{ c.phase_label }} · {{ TA_LABEL.get(c.ta, '') }} · {{ c.regions|labels(REGION_LABEL)|join(', ') }}</div></li>
+    {% else %}<li class="muted">None due.</li>{% endfor %}
+    </ul>
   </section>
-
-  <div>
-    <section class="panel">
-      <h2>New molecules (first trial posted in the last 12 months)</h2>
-      <ul class="compact">
-      {% for m in fresh %}
-        <li><b>{{ m.name }}</b> <span class="chip ghost">{{ MOD_LABEL[m.modality] }}</span> <span class="chip ghost">{{ m.phase_label }}</span>
-          <div class="meta">{{ m.sponsors|map('first')|join(', ') }} · {{ m.tas|labels(TA_LABEL)|join(', ') }} · {{ m.regions|labels(REGION_LABEL)|join(', ') }}</div></li>
-      {% else %}<li class="muted">None yet.</li>{% endfor %}
-      </ul>
-      <p class="small"><a href="{{ url_for('molecules') }}">All molecules →</a></p>
-    </section>
-    <section class="panel">
-      <h2>Next readouts (phase 2/3 with APMEA sites)</h2>
-      <ul class="compact">
-      {% for c in cats %}
-        <li><b>{{ c.date }}</b> · <a href="{{ url_for('account', slug=c.slug) }}">{{ c.sponsor }}</a> · {{ c.lead or '-' }}
-          <div class="meta">{{ c.phase_label }} · {{ TA_LABEL.get(c.ta, '') }} · {{ c.regions|labels(REGION_LABEL)|join(', ') }}</div></li>
-      {% else %}<li class="muted">None yet.</li>{% endfor %}
-      </ul>
-      <p class="small"><a href="{{ url_for('catalysts') }}">All catalysts →</a></p>
-    </section>
-    <section class="panel">
-      <h2>Competitor moves</h2>
-      <ul class="compact">
-      {% for r in rivals %}
-        <li><span class="rival">{{ r.rival }}</span> <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a>
-        <div class="meta">{{ r.source }} · {{ r.published|date }}</div></li>
-      {% else %}<li class="muted">None yet.</li>{% endfor %}
-      </ul>
-      {% if subject %}<h3>Thermo Fisher Pharma Services in the news</h3><ul class="compact">
-      {% for s in subject %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a><div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}
-      </ul>{% endif %}
-      <p class="small"><a href="{{ url_for('market') }}">CDMO &amp; CRO market →</a></p>
-    </section>
-  </div>
+  <section class="panel">
+    <div class="panel-head"><h3>Market moves</h3><a class="small" href="{{ url_for('market') }}">CDMO &amp; CRO market →</a></div>
+    <ul class="compact">
+      {% for d in deals %}<li><span class="tagline">Deal</span> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.title }}</a>
+        <div class="meta">{% if d.upfront %}US${{ '{:,.0f}'.format(d.upfront) }}m upfront · {% endif %}up to US${{ '{:,.0f}'.format(d.total) }}m · {{ d.source }}</div></li>{% endfor %}
+      {% for r in rivals %}<li><span class="tagline">{{ r.rival }}</span> <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a>
+        <div class="meta">{{ r.source }} · {{ r.published|date }}</div></li>{% endfor %}
+      {% if recall_firms %}<li><span class="tagline">Quality</span> {{ recall_n }} US recalls by APMEA firms in 12 months; most:
+        {% for f, n in recall_firms %}{{ f }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}.
+        <div class="meta"><a href="{{ url_for('approvals') }}">Approvals &amp; quality →</a></div></li>{% endif %}
+      {% if not deals and not rivals and not recall_firms %}<li class="muted">Nothing yet.</li>{% endif %}
+    </ul>
+  </section>
 </div>
 {% endblock %}

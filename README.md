@@ -1,4 +1,4 @@
-# APMEA Biopharma Services Desk (build 2026-12-05.b3)
+# APMEA Biopharma Services Desk (build 2026-12-06.b4)
 
 A weekly dashboard for the leadership of a CDMO / CRO business in Asia Pacific,
 the Middle East and Africa. Flask app on Render.
@@ -7,8 +7,8 @@ the Middle East and Africa. Flask app on Render.
 
 | Tab | Address | What it shows |
 |---|---|---|
-| Overview | `/` | Headline numbers, executive read, therapy area x region heat map, top 10 target accounts, new molecules, competitor moves |
-| Therapy areas | `/therapy-areas`, `/therapy-areas/oncology?region=china` | Trials, molecules, sponsors, phase and modality mix, read per area |
+| Overview | `/` | CXO brief: headline, read and priorities; headline numbers; where to play (therapy areas by region); who to target (CRO fit, CDMO fit, biosimilar developers); what to watch (readouts, deals, rival moves, quality) |
+| Therapy areas | `/therapy-areas`, `/therapy-areas/oncology?region=china` | Therapy area x region heat map; per area: trials, molecules, sponsors, phase and modality mix, read |
 | Molecules | `/molecules` | Every lead molecule, filterable by area, region, phase, modality, innovator / biosimilar |
 | Target accounts | `/accounts`, `/accounts/<name>` | Sponsors ranked for CRO fit and CDMO fit, with the score breakdown, molecules, trials and news |
 | Catalysts | `/catalysts` | Phase 2/3 readouts with APMEA sites due in the next 3-18 months |
@@ -58,6 +58,9 @@ Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 - Modality is inferred from drug names (-mab, -tide, -vedotin...). Code-named drugs fall back
   to the registry's drug or biological type.
 - Account scores rank sponsors against each other. They cannot see existing contracts.
+- A trial counts as biosimilar only if it says so, names a reference brand in a comparison, or uses an
+  explicit equivalence design; never for the molecule's originator, and never for an ADC built on the
+  reference antibody. "Innovator + biosimilar" needs at least two biosimilar trials.
 - Direct RSS feeds in `DIRECT_FEEDS` are unverified; `/sources` shows which work.
 - Registry names are matched to accounts by cleaned company name, so a subsidiary filing under
   another name (e.g. a US arm) can be missed. FAERS volume is a use proxy, not a safety rate.
