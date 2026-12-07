@@ -7,7 +7,7 @@ the Middle East and Africa. Flask app on Render.
 
 | Tab | Pages | What it shows |
 |---|---|---|
-| Overview | `/` | CXO brief: headline, read and priorities; headline numbers; where to play; who to target for PPD and for Patheon; what to watch |
+| Overview | `/` | CXO brief: headline, read and priorities; six signal tiles (below); where to play; who to target for PPD and for Patheon; what to watch |
 | Pipeline | `/therapy-areas`, `/molecules`, `/catalysts` | Therapy area x region heat map and area pages; every lead molecule; phase 2/3 readouts due |
 | Accounts | `/accounts`, `/accounts/<name>`, `/approvals` | Sponsors scored separately for PPD and Patheon, with plays and score breakdowns; US approvals and recalls |
 | Biosimilars | `/biosimilars` | Reference biologics, developer counts, Canadian registrations |
@@ -25,9 +25,9 @@ Plays: Global phase 3 build-out · Regional execution · Early development suppo
 
 **Patheon: who will need outside manufacturing, in our modalities, soon?**
 Late-stage demand 25% · Launch proximity 20% (phase 3 readouts in 18 months, US approvals x2) · Supply-shift triggers 20%
-(Chinese CDMO exposure, licensing deal, US recall) · Modality fit 10% · Make-or-buy 10% ·
+(licensing deal 0.7, US recall 0.5) · Modality fit 10% · Make-or-buy 10% ·
 Global supply need 10% · APAC proximity 5% (China, Southeast Asia, Australia: near Suzhou, Singapore, Brisbane).
-Plays (first that applies): BIOSECURE de-risk / second source · Partner tech transfer · Quality remediation · Launch & commercial supply ·
+Plays (first that applies): Partner tech transfer · Quality remediation · Launch & commercial supply ·
 Clinical supply & process development.
 
 A "readout" is a phase 2 or 3 trial whose primary completion date (ClinicalTrials.gov: last patient's
@@ -35,6 +35,15 @@ primary-endpoint data collected) falls inside the window; topline results usuall
 
 Therapy-area and modality weights are assumptions from public signals; set them to the real priorities in `config.py`.
 Thermo Fisher named as a trial collaborator is shown as an existing relationship, never as a rival.
+
+## Overview signal tiles (portfolio.board; settings BOARD_* in config.py)
+
+Each tile is a decision with a direction and named accounts, not a raw count:
+PPD **Phase 3 build-outs coming** (going-global sponsors with a phase 2 readout in 12 months) ·
+Patheon **Heading to launch** (emerging sponsors, phase 3 readout in 18 months, core modalities) ·
+Patheon **Supply-shift triggers** (licensing deal or US recall in 30 days) ·
+**Where new trials are moving** and **Fastest-growing therapy area** (share of new trials, last 90 days vs the same 90 days a year ago) ·
+**Rival moves** (30 days). No week-on-week comparison: each tile stands on the current scan.
 
 ## Data (all fetched live every scan; nothing hand-maintained)
 
@@ -68,6 +77,9 @@ Required: `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `SCAN_PASSWORD`, `PYTHON_VERSION=
 Needed for SEC EDGAR: `SEC_USER_AGENT` = your name and email (SEC policy).
 Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 
+Optional persistent disk (paid instance): Render → the service → Disks → Add disk, mount path `/var/data`, 1 GB;
+then Environment → `DATA_FILE=/var/data/data.json`. The last scan then survives deploys and restarts.
+
 ## Known limits
 
 - Trials registered only in China's CDE registry or India's CTRI are not in ClinicalTrials.gov,
@@ -75,16 +87,13 @@ Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 - Modality is inferred from drug names (-mab, -tide, -vedotin...). Code-named drugs fall back
   to the registry's drug or biological type.
 - Account scores rank sponsors against each other. They cannot see existing contracts.
-- BIOSECURE (Chinese CDMO exposure) comes from three sources: WuXi or Asymchem/Porton listed as a
-  collaborator on the account's own trials (ClinicalTrials.gov), a headline in the last 12 months naming
-  the account with WuXi, Asymchem/Porton or BIOSECURE (Google News, no key), and SEC filings (only with
-  `SEC_USER_AGENT`). A shared headline is a lead, not proof of a supply contract; most sponsors do not
-  list their CDMO in trial records.
+- Accounts are not labelled innovator or biosimilar developer. Individual trials and molecules still are
+  (for the Biosimilars tab and the molecule tables), by the rule below. There is no BIOSECURE signal or play;
+  SEC EDGAR filings are shown on the Market tab for reference only and do not affect scores.
 - A trial counts as biosimilar only from its title and its own lead molecule: the title or lead says
   "biosimilar", names a reference brand in a comparison, or uses an explicit equivalence design. Backbone
   drugs given alongside (rituximab in R-CHOP, listed "or approved biosimilar") never count; nor does the
-  molecule's originator, nor an ADC built on the reference antibody. "Innovator + biosimilar" needs at
-  least two biosimilar trials.
+  molecule's originator, nor an ADC built on the reference antibody.
 - Quality remediation fires only for recalling firms that are also trial sponsors. Most APMEA firms with US
   recalls (OTC, toothpaste, API makers) run no registered trials, so they appear on `/approvals` but not as accounts.
 - Direct RSS feeds in `DIRECT_FEEDS` are unverified; `/sources` shows which work.

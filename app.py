@@ -165,6 +165,15 @@ def _qs(**changes):
 
 app.jinja_env.filters["ago"] = _ago
 app.jinja_env.filters["date"] = lambda s: (s or "")[:10]
+def _day_month(s):
+    try:
+        import datetime as _dt
+        return _dt.date.fromisoformat((s or "")[:10]).strftime("%d %b").lstrip("0")
+    except ValueError:
+        return s or ""
+
+
+app.jinja_env.filters["daymonth"] = _day_month
 app.jinja_env.filters["pct"] = lambda x: f"{(x or 0) * 100:.0f}%"
 app.jinja_env.filters["num"] = lambda x: f"{x:,}" if isinstance(x, int) else x
 _COUNTRY_SHOW = {"Korea, Republic of": "South Korea"}
@@ -242,14 +251,23 @@ def overview():
     headline = eb.get("headline") or (eb.get("read", "").split(". ")[0].rstrip(".") + "." if eb.get("read") else "")
     approvals = [r for r in reg.get("approvals", []) if r.get("account_slug") and r["type"] in ("NDA", "BLA")]
     recalls = reg.get("recalls", [])
-    return _page("overview.html", "overview", k=k, headline=headline, eb=eb,
+    board = data.get("board") or {}
+    tiles = []
+    for t in board.get("tiles", []):
+        t = dict(t)
+        ep, params = t.get("link") or ("overview", {})
+        try:
+            t["href"] = url_for(ep, **params)
+        except Exception:
+            t["href"] = url_for("overview")
+        tiles.append(t)
+    return _page("overview.html", "overview", k=k, headline=headline, eb=eb, tiles=tiles,
                  late_pct=(k.get("late_stage", 0) / k["trials"]) if k.get("trials") else 0,
                  readouts_6m=sum(1 for c in cats if c["date"] <= d180), readouts_3m=sum(1 for c in cats if c["date"] <= d90),
                  soon=soon, where=where, peak=peak, ranked_n=len(ranked),
                  cro_top=sorted([a for a in ranked if not a["global_key"]], key=lambda a: -a["cro_score"])[:5],
                  cdmo_top=sorted(ranked, key=lambda a: -a["cdmo_score"])[:5],
                  key_accounts=sorted([a for a in ranked if a["global_key"]], key=lambda a: -a["cro_score"])[:4],
-                 bios_top=[a for a in ranked if a["kind"] == "Biosimilar developer"][:5],
                  approvals=approvals, recall_n=len(recalls),
                  recall_firms=Counter(r["firm"] for r in recalls).most_common(3),
                  deals=data.get("deals", [])[:3], rivals=data.get("rivals", [])[:4],
@@ -359,11 +377,10 @@ def markets():
 
 @app.route("/accounts")
 def accounts():
-    f = _args("region", "ta", "kind", "segment", "sort", "q", "ppd_play", "patheon_play")
+    f = _args("region", "ta", "segment", "sort", "q", "ppd_play", "patheon_play")
     rows = [a for a in collectors.load()["portfolio"].get("accounts", []) if a.get("ranked")
             and (not f["region"] or f["region"] in a["regions"])
             and (not f["ta"] or f["ta"] in a["tas"])
-            and (not f["kind"] or a["kind"] == f["kind"])
             and (f["segment"] != "regional" or not a["global_key"])
             and (f["segment"] != "global" or a["global_key"])
             and (not f["q"] or f["q"].lower() in a["name"].lower())
@@ -414,9 +431,7 @@ def market():
     return _page("market.html", "market", f=f, news=news[:config.MAX_PANEL_STORIES], news_total=len(news),
                  by_kind=by_kind, counts=counts.most_common(), subject=data.get("subject_news", []),
                  edgar=reg.get("edgar", []), wiki=sorted(wiki, key=lambda w: -w["last30"]),
-                 deals=data.get("deals", [])[:25], bios_news=data.get("biosecure_news", [])[:20],
-                 bios_trials=[a for a in data.get("portfolio", {}).get("accounts", [])
-                              if a.get("ranked") and a.get("china_cdmo_partners")][:20])
+                 deals=data.get("deals", [])[:25])
 
 
 @app.route("/voice")

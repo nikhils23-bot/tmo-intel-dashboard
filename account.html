@@ -4,7 +4,7 @@
 {% block content %}
 <nav class="crumbs"><a href="{{ url_for('accounts') }}">Target accounts</a> › {{ a.name }}</nav>
 <h1>{{ a.name }}</h1>
-<p class="muted">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}{% if a.rank %} · ranked #{{ a.rank }} of the APMEA accounts{% endif %}
+<p class="muted">{% if a.global_key %}Global key account · {% endif %}{% if a.rank %}Ranked #{{ a.rank }} of the APMEA accounts{% endif %}
   {% if a.existing_relationship %} · <span class="good">existing PPD/Patheon collaborator</span>{% endif %}</p>
 {% if a.ppd_play %}<p><span class="playtag"><b>PPD</b> {{ a.ppd_play }}</span><span class="playtag"><b>Patheon</b> {{ a.patheon_play }}</span></p>{% endif %}
 
@@ -34,11 +34,7 @@
       <span class="bar"><span style="width: {{ (v*100)|round(1) }}%"></span></span><span class="bar-n">{{ (v*100)|round|int }}</span></div>
     {% endfor %}
     <p class="small">Readouts due: {{ a.p2_readouts }} phase 2 (12 months), {{ a.p3_readouts }} phase 3 (18 months) ·
-      signals: {{ a.deals }} deal{{ 's' if a.deals != 1 }} in the news ·
-      Chinese CDMO exposure (BIOSECURE): {% if a.biosecure_via %}<b>{{ a.biosecure_via|join(', ') }}</b>{% else %}none seen{% endif %}</p>
-    {% if a.biosecure_items %}<details class="small"><summary>BIOSECURE evidence: {{ a.biosecure_items|length }} headline{{ 's' if a.biosecure_items|length != 1 }}</summary>
-      <ul class="compact">{% for s in a.biosecure_items[:6] %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a>
-        <div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}</ul></details>{% endif %}
+      signals: {{ a.deals }} deal{{ 's' if a.deals != 1 }} in the news · {{ a.recalls }} US recall{{ 's' if a.recalls != 1 }} (12 months)</p>
     <p class="muted small">Volume bars show the account against the most active APMEA sponsor (100); the others are rule values (see Target accounts for the rules). Weights in brackets.</p>
   </section>
   <section class="panel">

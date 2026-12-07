@@ -36,7 +36,6 @@ BUILD = "2026-12-07.b8"
 
 DATA_FILE = os.environ.get("DATA_FILE", "data.json")
 _save_lock = threading.Lock()
-
 PROGRESS = {"running": False, "stage": "idle", "done": 0, "total": 0,
             "started": None, "finished": None, "error": None, "log": []}
 
@@ -89,7 +88,7 @@ def empty():
             "registry": {"approvals": [], "recalls": [], "edgar": [], "wiki": [], "canada": {},
                          "footprint": {}, "pubmed": {}, "accounts": {}},
             "deals": [], "connectors": [],
-            "news": [], "rivals": [], "subject_news": [], "account_news": {}, "biosecure_news": [],
+            "news": [], "rivals": [], "subject_news": [], "account_news": {}, "board": {},
             "voice": [], "briefs": {"exec": None, "ta": {}, "angles": {}, "biosimilars": None,
                                     "market": None, "voice": None},
             "report": {}, "rejected": [], "totals": {}}
@@ -392,15 +391,6 @@ def _refresh(include_voice, include_ai):
             if c["why"] and any(w.startswith("SUBJECT") for w in c["why"]) and _in_window(it):
                 subject.append(c)
 
-    _stage("BIOSECURE news searches")
-    bios_news = []
-    for q in config.BIOSECURE_NEWS_QUERIES:
-        items, _ = streams.search_news(q, window=config.BIOSECURE_NEWS_WINDOW)
-        for it in items:
-            age = age_days(it.get("published"))
-            if age is None or age <= config.BIOSECURE_NEWS_DAYS:
-                bios_news.append({k: it.get(k) for k in ("title", "url", "source", "published")})
-
     _stage("account news", config.TOP_ACCOUNTS_FOR_ANGLES)
     account_news = _collect_account_news(port["accounts"])
 
@@ -427,8 +417,7 @@ def _refresh(include_voice, include_ai):
     ranked_now = [a for a in port["accounts"] if a.get("ranked")]
     signals = {}
     def _sig(slug):
-        return signals.setdefault(slug, {"us_approvals": 0, "recalls": 0, "deals": 0, "edgar": 0,
-                                         "biosecure_news": 0})
+        return signals.setdefault(slug, {"us_approvals": 0, "recalls": 0, "deals": 0})
     for slug, p_ in reg.get("accounts", {}).items():
         _sig(slug)["us_approvals"] = sum(1 for r in p_.get("approvals", []) if r["type"] in ("NDA", "BLA"))
         _sig(slug)["recalls"] = len(p_.get("recalls", []))
@@ -436,36 +425,20 @@ def _refresh(include_voice, include_ai):
         for a in lens.account_mentions(d["title"], ranked_now):
             _sig(a["slug"])["deals"] += 1
             d.setdefault("accounts", []).append({"slug": a["slug"], "name": a["name"]})
-    # BIOSECURE from news: a headline naming the account with WuXi, Asymchem/Porton or BIOSECURE
-    pool = bios_news + news + rivals + [x for v in account_news.values() for x in v]
-    seen, bios_hits = set(), []
-    for it in pool:
-        title = it.get("title") or ""
-        if it.get("url") in seen or not lens.hits(title.lower(), config.BIOSECURE_TERMS):
-            continue
-        seen.add(it.get("url"))
-        named = [a for a in lens.account_mentions(title, ranked_now)
-                 if not lens.hits(a["key"], config.BIOSECURE_TERMS)]
-        for a in named:
-            s_ = _sig(a["slug"])
-            s_["biosecure_news"] += 1
-            s_.setdefault("biosecure_items", []).append(
-                {"title": title, "url": it.get("url"), "source": it.get("source", ""),
-                 "published": it.get("published", "")})
-        if named:
-            bios_hits.append({"title": title, "url": it.get("url"), "source": it.get("source", ""),
-                              "published": it.get("published", ""),
-                              "accounts": [{"slug": a["slug"], "name": a["name"]} for a in named]})
-    data["biosecure_news"] = _recent(bios_hits)[:40]
+    # SEC EDGAR filers: linked to accounts for display only (no score effect)
     for e in reg.get("edgar", []):
-        if e["query"] not in config.EDGAR_TRIGGER_QUERIES:
-            continue
         for f in e.get("filers", []):
             a = lens.match_account(f["name"], idx)
             if a:
-                _sig(a["slug"])["edgar"] += 1
                 f["account_slug"], f["account_name"] = a["slug"], a["name"]
     portfolio.score_accounts(port["accounts"], signals)
+    # Leadership board: six decision tiles
+    try:
+        b = portfolio.board(slim, port["accounts"], today, deals=data["deals"],
+                            recalls=reg["recalls"], rivals=data["rivals"])
+        data["board"] = {"tiles": b["tiles"]}
+    except Exception as e:                      # the board must never stop a scan
+        _log(f"board failed: {e}")
     save(data)
     _log(f"accounts re-scored with signals for {len(signals)} accounts")
     _log(f"{len(raw)} news items, {len(news)} kept, {len(rivals)} competitor stories")
@@ -560,6 +533,14 @@ def _refresh(include_voice, include_ai):
         firms = Counter(r["firm"] for r in reg["recalls"]).most_common(6)
         sig.append(f"- {len(reg['recalls'])} US drug recalls by APMEA firms (12 mo); most: "
                    + ", ".join(f"{f} ({n})" for f, n in firms))
+    for t in (data.get("board") or {}).get("tiles", []):
+        if t["id"] in ("build_outs", "launch", "triggers"):
+            sig.append(f"- {t['label']} ({t['owner']}): {t['value']}"
+                       + "; top: " + ", ".join(n["name"] + (f" ({n['why']})" if n.get("why") else "") for n in t["names"]))
+        elif t["id"] in ("regions", "ta") and t.get("shift"):
+            x = t["shift"]
+            sig.append(f"- {t['label']}: {lens.REGION_LABEL.get(x['key']) or lens.TA_LABEL.get(x['key'], x['key'])} {x['pts']:+.1f} pts share of new trials vs a year ago "
+                       f"({x['share']:.0%} now, {x['was']:.0%} then)")
     for e in reg["edgar"][:6]:
         if e["total"]:
             sig.append(f"- {e['total']} SEC filings (12 mo) name {e['query']}; filers include "

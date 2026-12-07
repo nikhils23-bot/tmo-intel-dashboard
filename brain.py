@@ -362,7 +362,7 @@ def write_exec_brief(kpis, tas, accounts, news, signals=""):
     ta_lines = "\n".join(f"- {v['label']}: {v['trials']} trials, {v['molecules']} molecules, "
                          f"{v['sponsors']} sponsors, {v['new']} new this quarter, {v['biosimilar']} biosimilar"
                          for v in tas.values() if v["trials"])
-    acct_lines = "\n".join(f"- #{a['rank']} {a['name']} ({a['kind']}; {a['trials']} trials; CRO fit "
+    acct_lines = "\n".join(f"- #{a['rank']} {a['name']} ({a['trials']} trials; CRO fit "
                            f"{a['cro_score']}, CDMO fit {a['cdmo_score']}; top areas "
                            f"{', '.join(list(a['tas'])[:2])})" for a in accounts[:12])
     prompt = (
@@ -408,13 +408,12 @@ def write_account_angles(accounts):
     rows = []
     for i, a in enumerate(accounts):
         mols = ", ".join(f"{m['name']} ({m['modality']}, P{m['phase']:g})" for m in a["top_molecules"][:5])
-        rows.append(f"[{i}] {a['name']} | {a['kind']} | {a['trials']} active trials | countries "
+        rows.append(f"[{i}] {a['name']} | {a['trials']} active trials | countries "
                     f"{', '.join(a['countries'][:6])} | areas {', '.join(list(a['tas'])[:3])} | "
                     f"multi-regional share {a['mrct_share']:.0%} | rival CROs named as collaborators: "
                     f"{', '.join(p for p, _ in a.get('rival_partners', [])) or 'none'} | existing collaborator of ours: "
                     f"{'yes' if a.get('existing_relationship') else 'no'} | PPD play: {a.get('ppd_play', '')} "
                     f"(score {a['cro_score']}) | Patheon play: {a.get('patheon_play', '')} (score {a['cdmo_score']}) | "
-                    f"Chinese CDMO exposure (BIOSECURE): {', '.join(a.get('biosecure_via', [])) or 'none seen'} | "
                     f"phase 2 readouts due 12 mo: {a.get('p2_readouts', 0)}, phase 3 readouts due 18 mo: {a.get('p3_readouts', 0)} | "
                     f"lead molecules: {mols}")
     prompt = (
@@ -453,7 +452,7 @@ def write_market_brief(news, rivals):
     prompt = (
         f"You are a market analyst for {config.BUSINESS_DESCRIPTION}. Using ONLY the stories below, "
         "summarise what is moving in the APMEA CDMO and CRO market: competitor moves, capacity, "
-        "deals, policy (e.g. BIOSECURE, localisation). Name companies. Do not invent facts.\n"
+        "deals, policy (e.g. localisation, tariffs). Name companies. Do not invent facts.\n"
         f"Return JSON only: {_brief_shape()}\n\nCompetitor stories:\n{rival_lines or '- none'}\n\n"
         f"Industry stories:\n{_lines(news, 30)}")
     return _clean_brief(call(prompt, 1300))

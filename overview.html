@@ -4,6 +4,7 @@
 <section class="hero">
   <div class="hero-meta">
     <span>Weekly brief · week of {{ week }}</span>
+    {% if k.trials %}<span>{{ k.trials|num }} active APMEA trials · {{ ranked_n|num }} ranked accounts</span>{% endif %}
     {% if conns_total %}<a href="{{ url_for('sources') }}">{{ conns_live }} of {{ conns_total }} live sources</a>{% endif %}
     {% if not PROGRESS.running %}<a href="{{ url_for('refresh') }}">Refresh</a>{% endif %}
   </div>
@@ -21,14 +22,40 @@
   {% endif %}
 </section>
 
-<div class="kpis cxo">
-  <div><b>{{ (k.trials or 0)|num }}</b><span>Active industry trials with APMEA sites</span><em>{{ late_pct|pct }} in phase 2 or 3</em></div>
-  <div><b>{{ (k.new_quarter or 0)|num }}</b><span>New trials in the last 90 days</span><em>Pipeline momentum</em></div>
-  <div><b>{{ readouts_6m|num }}</b><span>Phase 2/3 readouts due in 6 months</span><em>{{ readouts_3m|num }} within 3 months</em></div>
-  <div><b>{{ ranked_n|num }}</b><span>Ranked target accounts</span><em>of {{ (k.accounts or 0)|num }} sponsors running trials</em></div>
-  <div><b>{{ approvals|length }}</b><span>New US approvals for APMEA accounts</span><em>NDA/BLA, last 18 months</em></div>
-  <div><b>{{ recall_n }}</b><span>US drug recalls by APMEA firms</span><em>Last 12 months: quality openings</em></div>
+<h2 class="section-title">This week's signals</h2>
+{% if tiles %}
+<div class="board">
+  {% for t in tiles %}
+  <div class="tile">
+    <div class="tile-owner o-{{ t.owner|lower }}">{{ 'Market' if t.owner == 'Both' else t.owner }}</div>
+    {% if t.id in ('regions', 'ta') %}
+      {% if t.shift %}
+        <b class="tile-big">{{ (REGION_LABEL if t.id == 'regions' else TA_LABEL).get(t.shift.key, t.shift.key) }}
+          <span class="{{ 'up' if t.shift.pts >= 0 else 'down' }}">{{ '▲' if t.shift.pts >= 0 else '▼' }} {{ '%+.1f'|format(t.shift.pts) }} pts</span></b>
+        <span class="tile-label">{{ t.label }}</span>
+        <p class="tile-delta">{{ (t.shift.share * 100)|round|int }}% of new trials, from {{ (t.shift.was * 100)|round|int }}% a year ago{% if t.where %}; mostly in {{ REGION_LABEL.get(t.where, t.where) }}{% endif %}</p>
+        {% if t.rows %}<p class="tile-names">{% for r in t.rows %}{{ (REGION_LABEL if t.id == 'regions' else TA_LABEL).get(r.key, r.key) }} {{ '%+.1f'|format(r.pts) }}{% if not loop.last %} · {% endif %}{% endfor %} pts</p>{% endif %}
+      {% else %}
+        <b class="tile-big">-</b><span class="tile-label">{{ t.label }}</span>
+        <p class="tile-delta muted">Not enough trials registered a year ago to compare.</p>
+      {% endif %}
+    {% else %}
+      <b class="tile-big">{{ t.value|num }}</b>
+      <span class="tile-label">{{ t.label }}</span>
+      {% if t.names %}<p class="tile-names">{% for n in t.names %}<a href="{{ url_for('account', slug=n.slug) }}">{{ n.name }}</a>{% if n.why %} <span class="muted">({{ n.why }})</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+      {% if t.top %}<p class="tile-names">{% for r, n in t.top %}{{ r }} ({{ n }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+      {% for l in t.latest or [] %}<p class="tile-names small">Latest: <a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.title }}</a></p>{% endfor %}
+    {% endif %}
+    <p class="tile-sub">{{ t.sub }}</p>
+    <a class="tile-more" href="{{ t.href }}">See all →</a>
+  </div>
+  {% endfor %}
 </div>
+<p class="muted small">Region and therapy-area shifts compare each one's share of new trials (last 90 days) with its share in the same 90 days a year ago;
+  shares, not counts, because trials that have finished since drop out of the year-ago window.</p>
+{% else %}
+<p class="muted">The signal tiles appear after the next scan.</p>
+{% endif %}
 
 <section class="panel">
   <div class="panel-head">
@@ -56,10 +83,9 @@
 </section>
 
 <h2 class="section-title">Who to target</h2>
-<div class="three">
+<div class="two">
   {% for title, sub, rows, key, play in [('PPD: clinical research', 'Ranked by PPD score; global key accounts listed below', cro_top, 'cro_score', 'ppd_play'),
-                                   ('Patheon: development & manufacturing', 'Ranked by Patheon score', cdmo_top, 'cdmo_score', 'patheon_play'),
-                                   ('Biosimilar developers', 'Ranked by overall priority', bios_top, 'score', 'patheon_play')] %}
+                                   ('Patheon: development & manufacturing', 'Ranked by Patheon score', cdmo_top, 'cdmo_score', 'patheon_play')] %}
   <section class="panel target">
     <h3>{{ title }}</h3><p class="muted small">{{ sub }}</p>
     <ol class="target-list">

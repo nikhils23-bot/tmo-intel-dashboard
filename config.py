@@ -254,8 +254,6 @@ REFERENCE_ORIGINATORS = {
 # A reference INN inside an ADC name is a different drug (trastuzumab deruxtecan).
 ADC_PAYLOADS = ["deruxtecan", "emtansine", "vedotin", "govitecan", "mertansine", "tesirine",
                 "ozogamicin", "mafodotin", "soravtansine", "tirumotecan", "duocarmazine", "rezetecan"]
-# An account is labelled "Innovator + biosimilar" only with at least this many biosimilar trials.
-MIN_BIOSIMILAR_TRIALS_FOR_LABEL = 2
 GENERIC_MARKERS = ["bioequivalence", "bioequivalent", "generic", "fed conditions",
                    "fasting conditions", "two-way crossover", "2-way crossover"]
 
@@ -422,10 +420,11 @@ PPD_OUTSOURCING = {"global_key": 0.3,     # buys through global preferred-provid
                    "going_global": 1.0,   # APMEA sponsor taking trials to the US/EU: full-service CRO need
                    "other": 0.8}
 PATHEON_MAKE_OR_BUY = {"global_key": 0.5,        # overflow, second source, US reshoring
-                       "biosimilar_major": 0.4,  # large biosimilar developers mostly make in-house or via affiliates
-                       "biosimilar_other": 0.8,
                        "other": 1.0}
-BIOSIMILAR_MAJOR_TRIALS = 10    # a biosimilar developer with at least this many APMEA trials is a "major"
+# Patheon supply-shift triggers (capped at 1): a licensing deal in the news (not for
+# global key accounts) and a US recall in the last 12 months.
+TRIGGER_DEAL = 0.7
+TRIGGER_RECALL = 0.5
 WINNABILITY = {"existing": 1.0, "none": 0.7, "rival": 0.3}
 ABILITY_TO_PAY = {"signal": 1.0, "none": 0.3}
 
@@ -439,6 +438,13 @@ MODALITY_FIT = {"mab": 1.0, "bispecific": 1.0, "peptide": 1.0, "protein": 0.9, "
 # sterile fill-finish, Brisbane biologics).
 PATHEON_APAC_REGIONS = ["china", "sea", "anz"]
 
+# Leadership board (the six Overview tiles). Each tile is a decision, not a count:
+# named accounts, or a direction against the same period a year ago.
+BOARD_LAUNCH_MIN_FIT = 0.85        # "heading to launch" only in modalities Patheon makes best
+BOARD_TRIGGER_DAYS = 30            # supply-shift triggers and rival moves: last 30 days
+BOARD_SHIFT_DAYS = 90              # demand shift: new trials in the last 90 days vs the same 90 days a year ago
+BOARD_MIN_BASE = 30                # fewer year-ago trials than this: no shift shown
+
 P2_READOUT_WINDOW_DAYS = 365
 P3_READOUT_WINDOW_DAYS = 548
 
@@ -447,8 +453,7 @@ PPD_PLAYS = {"global_key": "Global key account expansion",
              "global_build": "Global phase 3 build-out",
              "regional": "Regional execution",
              "early": "Early development support"}
-PATHEON_PLAYS = {"biosecure": "BIOSECURE de-risk / second source",
-                 "transfer": "Partner tech transfer (out-licensed asset)",
+PATHEON_PLAYS = {"transfer": "Partner tech transfer (out-licensed asset)",
                  "quality": "Quality remediation",
                  "launch": "Launch & commercial supply",
                  "clinical": "Clinical supply & process development"}
@@ -591,7 +596,7 @@ BANDS = {
     ],
     "REGULATION": [
         "fda", "usfda", "ema", "nmpa", "cde", "cdsco", "pmda", "mfds", "sfda",
-        "tga", "sahpra", "biosecure", "gmp", "cgmp", "warning letter", "form 483",
+        "tga", "sahpra", "gmp", "cgmp", "warning letter", "form 483",
         "inspection", "import alert", "tariff", "tariffs", "localisation",
         "localization", "local manufacturing", "price control",
         "volume-based procurement", "vbp", "most favored nation", "mfn",
@@ -708,7 +713,7 @@ NEWS_TOPICS = [
     {"key": "funding", "label": "Funding",
      "terms": ["series a", "series b", "series c", "ipo", "raises", "financing"]},
     {"key": "policy", "label": "Policy & regulation",
-     "terms": ["biosecure", "tariff", "tariffs", "regulator", "nmpa", "cdsco",
+     "terms": ["tariff", "tariffs", "regulator", "nmpa", "cdsco",
                "pmda", "mfds", "sfda", "localisation", "localization", "policy",
                "most favored nation", "price"]},
 ]
@@ -767,7 +772,7 @@ SEARCH_WINDOW = "when:30d"
 
 # Open searches (unquoted themes, rule 10)
 GLOBAL_THEMES = [
-    "CDMO biologics capacity Asia", "BIOSECURE Act WuXi CDMO customers",
+    "CDMO biologics capacity Asia",
     "biosimilar approval Asia", "China biotech out-licensing deal upfront",
     "Asia Pacific clinical trials CRO biotech", "Australia phase 1 clinical trials biotech",
     "ADC licensing deal China", "GLP-1 obesity pipeline Asia biotech",
@@ -775,7 +780,7 @@ GLOBAL_THEMES = [
     "CRO consolidation acquisition", "CDMO acquisition 2026",
 ]
 REGION_THEMES = {
-    "china": ["China biotech licensing deal", "China CDMO customers BIOSECURE",
+    "china": ["China biotech licensing deal",
               "China biosimilar approval NMPA"],
     "japan": ["Japan biotech clinical trial drug loss", "Japan CDMO biologics investment"],
     "korea": ["Korea biosimilar Celltrion Samsung Bioepis", "Korea biotech licensing deal"],
@@ -830,7 +835,6 @@ YOUTUBE_QUERIES = [
     {"q": "Saudi Arabia pharmaceutical manufacturing", "regionCode": "SA", "region": "mea"},
     {"q": "tech transfer CDMO", "regionCode": None, "region": None},
     {"q": "CRA life clinical research associate", "regionCode": None, "region": None},
-    {"q": "BIOSECURE Act CDMO", "regionCode": None, "region": None},
     {"q": "ADC manufacturing CDMO", "regionCode": None, "region": None},
     {"q": "GLP-1 manufacturing capacity", "regionCode": None, "region": None},
 ]
@@ -866,23 +870,8 @@ PUBMED_SPACING = 0.4              # NCBI allows ~3 requests/second without a key
 # SEC EDGAR full-text search: US filers naming these APMEA CDMOs/CROs.
 # Needs SEC_USER_AGENT in Render ("Your Name your@email") per SEC policy.
 EDGAR_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Samsung Biologics", "Lotte Biologics",
-                 "Syngene", "Piramal Pharma", "Asymchem", "Novotech", "Tigermed",
-                 "BIOSECURE Act"]
+                 "Syngene", "Piramal Pharma", "Asymchem", "Novotech", "Tigermed"]
 EDGAR_FORMS = "10-K,10-Q,8-K,20-F,S-1"
-# Filers naming these (Chinese CDMOs under BIOSECURE) get Patheon's supply-shift trigger.
-EDGAR_TRIGGER_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Asymchem"]
-
-# BIOSECURE signal without SEC EDGAR: two free sources that need no key.
-#  1. ClinicalTrials.gov: a Chinese CDMO/CRO listed as a collaborator on the account's trials.
-#  2. News (Google News, 12 months): a headline naming the account together with WuXi,
-#     Asymchem/Porton or BIOSECURE. Picked up from every news stream plus these searches.
-BIOSECURE_CDMOS = ["WuXi Biologics", "WuXi AppTec", "Asymchem / Porton"]   # names as in COMPETITORS
-BIOSECURE_TERMS = ["wuxi", "asymchem", "porton pharma", "porton advanced", "biosecure"]
-BIOSECURE_NEWS_QUERIES = ['"BIOSECURE Act" biotech', '"BIOSECURE" manufacturing switch',
-                          '"WuXi Biologics" agreement', '"WuXi XDC" collaboration',
-                          '"WuXi AppTec" contract', '"Asymchem" OR "Porton Pharma" agreement']
-BIOSECURE_NEWS_WINDOW = "when:1y"
-BIOSECURE_NEWS_DAYS = 365
 EDGAR_WINDOW_DAYS = 365
 EDGAR_SPACING = 0.3
 

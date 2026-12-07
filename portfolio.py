@@ -182,17 +182,10 @@ def accounts(trials, today):
                     if t.get("lead_key") and not is_new(t, today, config.NEW_WINDOW_DAYS)}
         new_mols = {t["lead_key"] for t in rows
                     if t.get("lead_key") and is_new(t, today, config.NEW_WINDOW_DAYS)} - old_mols
-        bios = sum(1 for t in rows if t["kind"] == "biosimilar")
-        generic = sum(1 for t in rows if t["kind"] == "generic")
-        innov = len(rows) - bios - generic
-        share = bios / len(rows)
-        kind = ("Biosimilar developer" if share >= 0.5 else
-                "Innovator + biosimilar" if bios >= config.MIN_BIOSIMILAR_TRIALS_FOR_LABEL else "Innovator")
         countries = sorted({c for t in rows for c in t["countries"] if lens.regions_of_countries([c])})
         partners = Counter(p for t in rows for p in t["partners"])
         own = sum(n for p, n in partners.items() if p.startswith("Thermo Fisher"))
         rival_partners = [(p, n) for p, n in partners.most_common() if not p.startswith("Thermo Fisher")]
-        china_cdmo = [(p, n) for p, n in rival_partners if p in config.BIOSECURE_CDMOS]
         demand = 0.0
         for t in rows:
             w = config.PHASE_WEIGHTS.get(t["phase"], 1.0) if t["phase"] else 0.5
@@ -209,8 +202,7 @@ def accounts(trials, today):
         raw.append({
             "key": key, "slug": lens.slug(key), "name": name,
             "global_key": lens.is_global_key(name, key),
-            "kind": kind, "trials": len(rows), "innovator_trials": innov,
-            "biosimilar_trials": bios, "generic_trials": generic,
+            "trials": len(rows),
             "molecules": len(lead_mols),
             "late_molecules": sum(1 for m in lead_mols.values() if m["phase"] >= 2),
             "new_trials": sum(1 for t in rows if is_new(t, today, config.NEW_WINDOW_DAYS)),
@@ -222,7 +214,7 @@ def accounts(trials, today):
             "late_share": sum(1 for t in rows if t["phase"] >= 2) / len(rows),
             "mrct_share": sum(1 for t in rows if t["mrct"]) / len(rows),
             "phase_mix": dict(Counter(_phase_bucket(t["phase"]) for t in rows)),
-            "partners": partners.most_common(), "rival_partners": rival_partners, "china_cdmo_partners": china_cdmo,
+            "partners": partners.most_common(), "rival_partners": rival_partners,
             "existing_relationship": own > 0, "demand": demand,
             "p2_readouts": p2_readouts, "p3_readouts": p3_readouts, "apac_share": apac_share,
             "p3_mols": sum(1 for m in lead_mols.values() if m["phase"] >= 3),
@@ -240,30 +232,20 @@ def _segment(a):
     if a["global_key"]:
         return "global_key", "global_key"
     ppd = "going_global" if a["mrct_share"] >= config.GOING_GLOBAL_MRCT_SHARE else "other"
-    if a["kind"] == "Biosimilar developer":
-        pat = "biosimilar_major" if a["trials"] >= config.BIOSIMILAR_MAJOR_TRIALS else "biosimilar_other"
-    else:
-        pat = "other"
-    return ppd, pat
+    return ppd, "other"
 
 
 def score_accounts(accounts, signals=None):
     """Score every account for PPD (CRO) and Patheon (CDMO), assign each a play,
-    and rank. `signals` = {slug: {"us_approvals", "recalls", "deals", "edgar",
-    "biosecure_news", "biosecure_items"}}
+    and rank. `signals` = {slug: {"us_approvals", "recalls", "deals"}}
     from registries and news; missing signals count as none. Pure: re-running
     with new signals simply re-scores."""
     fresh = signals is not None              # a new signal set replaces the old one entirely
     signals = signals or {}
     for a in accounts:
         s = signals.get(a["slug"], {})
-        for k in ("us_approvals", "recalls", "deals", "edgar", "biosecure_news"):
+        for k in ("us_approvals", "recalls", "deals"):
             a[k] = s.get(k, 0 if fresh else a.get(k, 0)) or 0
-        a["biosecure_items"] = s.get("biosecure_items", [] if fresh else a.get("biosecure_items", []))
-        # BIOSECURE exposure: SEC filings, news, or a Chinese CDMO/CRO on the account's own trials
-        a["biosecure_via"] = [lab for lab, on in (("SEC filing", a["edgar"]), ("news", a["biosecure_news"]),
-                                                  ("trial collaborator", a.get("china_cdmo_partners")))
-                              if on]
         a["next_raw"] = 2 * a["p2_readouts"] + a["new_trials"]
         a["late_raw"] = a["p3_mols"] + 0.5 * a["p2_mols"]
         a["launch_raw"] = a["p3_readouts"] + 2 * a["us_approvals"]
@@ -278,8 +260,8 @@ def score_accounts(accounts, signals=None):
         pay = "signal" if (a["deals"] or a["us_approvals"]) else "none"
         fit = (sum(config.MODALITY_FIT.get(m, 0.5) * n for m, n in a["modalities"].items())
                / max(1, sum(a["modalities"].values()))) if a["modalities"] else config.MODALITY_FIT["unknown"]
-        triggers = min(1.0, 0.6 * bool(a["biosecure_via"]) + 0.5 * (a["deals"] > 0 and not a["global_key"])
-                       + 0.3 * (a["recalls"] > 0))
+        triggers = min(1.0, config.TRIGGER_DEAL * (a["deals"] > 0 and not a["global_key"])
+                       + config.TRIGGER_RECALL * (a["recalls"] > 0))
         ppd = {
             "clinical_demand": _log_norm(a["demand"], top["demand"]),
             "next_award": _log_norm(a["next_raw"], top["next_raw"]),
@@ -314,9 +296,7 @@ def score_accounts(accounts, signals=None):
             a["ppd_play"] = config.PPD_PLAYS["regional"]
         else:
             a["ppd_play"] = config.PPD_PLAYS["early"]
-        if a["biosecure_via"]:
-            a["patheon_play"] = config.PATHEON_PLAYS["biosecure"]
-        elif a["deals"] and not a["global_key"]:
+        if a["deals"] and not a["global_key"]:
             a["patheon_play"] = config.PATHEON_PLAYS["transfer"]
         elif a["recalls"]:                    # a recent US recall outranks a launch: rarer, more urgent
             a["patheon_play"] = config.PATHEON_PLAYS["quality"]
@@ -419,3 +399,125 @@ def markets(trials, context=None):
         })
     out.sort(key=lambda r: -r["trials"])
     return out
+
+
+# ---------------------------------------------------------------------------
+# Leadership board: six tiles that each answer "where is demand moving, and who
+# do we call?" Pure.
+# ---------------------------------------------------------------------------
+def _share_shift(trials, today, key_fn, skip=()):
+    """Share of new trials per key in the last BOARD_SHIFT_DAYS against the same
+    window a year earlier. Shares, not counts: trials that have since finished
+    drop out of the year-ago window, which would flatter raw growth."""
+    w = config.BOARD_SHIFT_DAYS
+    now, then = Counter(), Counter()
+    n_now = n_then = 0
+    for t in trials:
+        days = _days_since(t.get("first_posted") or t.get("start"), today)
+        if days is None:
+            continue
+        if 0 <= days <= w:
+            bucket, n_now = now, n_now + 1
+        elif 365 <= days <= 365 + w:
+            bucket, n_then = then, n_then + 1
+        else:
+            continue
+        for k in key_fn(t):
+            if k not in skip:
+                bucket[k] += 1
+    if n_now == 0 or n_then < config.BOARD_MIN_BASE:
+        return [], n_now, n_then
+    rows = []
+    for k in set(now) | set(then):
+        a, b = now[k] / n_now, then[k] / n_then
+        rows.append({"key": k, "share": a, "was": b, "pts": round(100 * (a - b), 1), "n": now[k]})
+    rows.sort(key=lambda r: -r["pts"])
+    return rows, n_now, n_then
+
+
+def _within(text, today, days):
+    d = _days_since(text, today)
+    return d is not None and 0 <= d <= days
+
+
+def board(trials, accounts, today=None, deals=(), recalls=(), rivals=()):
+    """The six Overview tiles."""
+    today = today or dt.date.today()
+    trials = [t for t in trials if t.get("regions")]
+    ranked = [a for a in accounts if a.get("ranked")]
+    by_slug = {a["slug"]: a for a in ranked}
+
+    def names(rows, n=3):
+        return [{"slug": a["slug"], "name": a["name"]} for a in rows[:n]]
+
+    tiles = []
+    # 1. PPD: emerging sponsors going global, with a phase 2 readout due in 12 months
+    build = sorted([a for a in ranked if not a["global_key"] and a.get("ppd_play") == config.PPD_PLAYS["global_build"]
+                    and a.get("p2_readouts")], key=lambda a: -a["cro_score"])
+    slugs = [a["slug"] for a in build]
+    tiles.append({"id": "build_outs", "owner": "PPD", "value": len(build),
+                  "label": "Phase 3 build-outs coming",
+                  "sub": "Emerging sponsors going global, with a phase 2 readout due in 12 months: the next large CRO awards",
+                  "names": names(build),
+                  "link": ("accounts", {"ppd_play": config.PPD_PLAYS["global_build"], "sort": "ppd"})})
+    # 2. Patheon: non-global sponsors with a phase 3 readout in 18 months, in Patheon's modalities
+    launch = sorted([a for a in ranked if not a["global_key"] and a.get("p3_readouts")
+                     and (a.get("components", {}).get("patheon", {}).get("modality_fit", 0) >= config.BOARD_LAUNCH_MIN_FIT)],
+                    key=lambda a: -a["cdmo_score"])
+    slugs_l = [a["slug"] for a in launch]
+    tiles.append({"id": "launch", "owner": "Patheon", "value": len(launch),
+                  "label": "Heading to launch",
+                  "sub": "Emerging sponsors with a phase 3 readout in 18 months, in biologics, peptides or other core modalities: commercial supply decisions ahead",
+                  "names": names(launch),
+                  "link": ("accounts", {"sort": "patheon"})})
+    # 3. Patheon: supply-shift triggers in the last 30 days
+    why = {}
+    for d in deals:
+        if _within(d.get("published"), today, config.BOARD_TRIGGER_DAYS):
+            for x in d.get("accounts", []):
+                a = by_slug.get(x["slug"])
+                if a and not a["global_key"]:
+                    why.setdefault(a["slug"], []).append("licensing deal")
+    for r in recalls:
+        if r.get("account_slug") in by_slug and _within(r.get("date"), today, config.BOARD_TRIGGER_DAYS):
+            why.setdefault(r["account_slug"], []).append("US recall")
+    trig = sorted((by_slug[s] for s in why), key=lambda a: -a["cdmo_score"])
+    tiles.append({"id": "triggers", "owner": "Patheon", "value": len(trig),
+                  "label": "Accounts with a supply-shift trigger",
+                  "sub": "Last 30 days: a licensing deal or a US recall. Each is a reason to call now",
+                  "names": [{"slug": a["slug"], "name": a["name"], "why": ", ".join(sorted(set(why[a["slug"]])))}
+                            for a in trig[:3]],
+                  "link": ("market", {})})
+    # 4. Where demand is moving: region share of new trials vs a year ago
+    reg_rows, n_now, n_then = _share_shift(trials, today, lambda t: t.get("regions") or [], skip=("global",))
+    tiles.append({"id": "regions", "owner": "Both", "shift": reg_rows[0] if reg_rows else None,
+                  "label": "Where new trials are moving",
+                  "sub": f"Share of the {n_now:,} trials registered in the last 90 days, against the same 90 days a year ago",
+                  "rows": reg_rows[:2] + ([reg_rows[-1]] if len(reg_rows) > 2 else []),
+                  "link": ("therapy_areas", {})})
+    # 5. Fastest-growing therapy area, and where its new trials are
+    ta_rows, _, _ = _share_shift(trials, today, lambda t: [t["ta"]] if t.get("ta") else [], skip=("other",))
+    top_ta = ta_rows[0] if ta_rows else None
+    where = None
+    if top_ta:
+        c = Counter(r for t in trials if t.get("ta") == top_ta["key"]
+                    and _within(t.get("first_posted") or t.get("start"), today, config.BOARD_SHIFT_DAYS)
+                    for r in t.get("regions", []) if r != "global")
+        where = c.most_common(1)[0][0] if c else None
+    tiles.append({"id": "ta", "owner": "Both", "shift": top_ta, "where": where,
+                  "label": "Fastest-growing therapy area",
+                  "sub": "Gain in share of new trials (last 90 days vs a year ago)",
+                  "rows": ta_rows[1:3],
+                  "link": ("therapy_area", {"ta": top_ta["key"]}) if top_ta else ("therapy_areas", {})})
+    # 6. Rival moves in the last 30 days
+    recent = [r for r in rivals if _within(r.get("published"), today, config.BOARD_TRIGGER_DAYS)]
+    by_rival = Counter(r.get("rival") for r in recent if r.get("rival"))
+    kinds = Counter(r.get("rival_kind") for r in recent)
+    latest = sorted(recent, key=lambda r: r.get("published") or "", reverse=True)[:1]
+    tiles.append({"id": "rivals", "owner": "Both", "value": len(recent),
+                  "label": "Rival moves in the news",
+                  "sub": f"Last 30 days: {kinds.get('CRO', 0)} CRO and {kinds.get('CDMO', 0)} CDMO stories",
+                  "top": by_rival.most_common(3),
+                  "latest": [{"title": r["title"], "url": r["url"]} for r in latest],
+                  "link": ("market", {})})
+    return {"tiles": tiles}

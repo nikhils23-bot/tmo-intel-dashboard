@@ -283,33 +283,13 @@ def _portfolio_checks(fail):
     def acct(prefix):
         return next(a for a in p["accounts"] if a["key"].startswith(prefix))
 
-    def _signal_check():
+    def _deal_trigger_check():
         a = acct("innovent")
         before = a["cdmo_score"]
-        portfolio.score_accounts(p["accounts"], {a["slug"]: {"edgar": 1}})
+        portfolio.score_accounts(p["accounts"], {a["slug"]: {"deals": 1}})
         a = acct("innovent")
-        ok = a["patheon_play"] == config.PATHEON_PLAYS["biosecure"] and a["cdmo_score"] > before
-        portfolio.score_accounts(p["accounts"], {})
-        return ok
-
-    def _bios_news_check():
-        a = acct("innovent")
-        portfolio.score_accounts(p["accounts"], {a["slug"]: {"biosecure_news": 1,
-                                 "biosecure_items": [{"title": "Innovent signs with WuXi Biologics", "url": "u"}]}})
-        a = acct("innovent")
-        ok = (a["patheon_play"] == config.PATHEON_PLAYS["biosecure"] and a["biosecure_via"] == ["news"]
-              and a["components"]["patheon"]["supply_triggers"] >= 0.6)
-        portfolio.score_accounts(p["accounts"], {})
-        a = acct("innovent")
-        return ok and not a["biosecure_via"] and not a["biosecure_items"]
-
-    def _bios_trial_check():
-        a = acct("pfizer")
-        a["china_cdmo_partners"] = [("WuXi AppTec", 1)]
-        portfolio.score_accounts(p["accounts"], {})
-        ok = acct("pfizer")["biosecure_via"] == ["trial collaborator"] \
-            and acct("pfizer")["patheon_play"] == config.PATHEON_PLAYS["biosecure"]
-        acct("pfizer")["china_cdmo_partners"] = []
+        ok = (a["patheon_play"] == config.PATHEON_PLAYS["transfer"] and a["cdmo_score"] > before
+              and a["components"]["patheon"]["supply_triggers"] == config.TRIGGER_DEAL)
         portfolio.score_accounts(p["accounts"], {})
         return ok
 
@@ -319,6 +299,20 @@ def _portfolio_checks(fail):
         ok = acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["quality"]
         portfolio.score_accounts(p["accounts"], {})
         return ok and acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["launch"]
+
+    def _board_check():
+        day = dt.date(2026, 12, 1)
+        mk = lambda d, r, ta="oncology": {"first_posted": d, "regions": [r], "ta": ta}
+        tr = ([mk("2026-11-01", "china")] * 6 + [mk("2026-11-01", "india")] * 4
+              + [mk("2025-11-01", "china")] * 15 + [mk("2025-11-01", "india")] * 15)
+        rows, n_now, n_then = portfolio._share_shift(tr, day, lambda t: t["regions"])
+        ok = rows[0]["key"] == "china" and rows[0]["pts"] == 10.0 and (n_now, n_then) == (10, 30)
+        thin, _, _ = portfolio._share_shift(tr[:12], day, lambda t: t["regions"])   # too few year-ago trials
+        a = acct("akeso")
+        b1 = portfolio.board([], p["accounts"], day, deals=[{"published": "2026-11-25", "accounts": [{"slug": a["slug"]}]}])
+        t1 = {t["id"]: t for t in b1["tiles"]}
+        return (ok and thin == [] and t1["triggers"]["value"] == 1 and t1["triggers"]["names"][0]["why"] == "licensing deal"
+                and len(b1["tiles"]) == 6 and all("delta" not in t for t in b1["tiles"]))
 
     def _deal_check():
         a = acct("akeso")
@@ -330,7 +324,8 @@ def _portfolio_checks(fail):
     checks = [
         ("kpis.trials counts APMEA only", p["kpis"]["trials"] == 12),
         ("MSD trials with rituximab backbone stay innovator",
-         any(a["name"] == "MSD" and a["kind"] == "Innovator" and a["biosimilar_trials"] == 0 for a in p["accounts"])),
+         all(t["kind"] == "innovator" for t in trials if t["sponsor"].startswith("Merck"))),
+        ("accounts carry no innovator/biosimilar label", all("kind" not in a for a in p["accounts"])),
         ("matrix oncology all incl. biosimilars via reference", p["matrix"]["oncology"]["all"] == 6),
         ("matrix oncology china", p["matrix"]["oncology"]["china"] == 2),
         ("matrix oncology anz", p["matrix"]["oncology"]["anz"] == 1),
@@ -342,10 +337,6 @@ def _portfolio_checks(fail):
         ("Akeso merged into one account",
          sum(1 for a in p["accounts"] if a["name"].lower().startswith("akeso")) == 1),
         ("Pfizer flagged global key", any(a["name"] == "Pfizer" and a["global_key"] for a in p["accounts"])),
-        ("one biosimilar trial does not make an innovator 'Innovator + biosimilar'",
-         all(a["kind"] != "Innovator + biosimilar" for a in p["accounts"] if a["biosimilar_trials"] < 2)),
-        ("Celltrion is a biosimilar developer",
-         any(a["name"].startswith("Celltrion") and a["kind"] == "Biosimilar developer" for a in p["accounts"])),
         ("scores within 0-100", all(0 <= a["score"] <= 100 and 0 <= a["cro_score"] <= 100
                                     and 0 <= a["cdmo_score"] <= 100 for a in p["accounts"])),
         ("Akeso outranks Pfizer", [a["name"] for a in p["accounts"]].index(
@@ -384,15 +375,15 @@ def _portfolio_checks(fail):
          and acct("akeso")["winnability"] == "existing"),
         ("Novotech collaborator is a rival", acct("celltrion")["rival_partners"] == [("Novotech", 1)]
          and acct("celltrion")["winnability"] == "rival"),
-        ("a SEC/WuXi signal switches the Patheon play to de-risk and raises the score", _signal_check()),
+        ("a licensing deal switches the Patheon play to tech transfer and raises the score", _deal_trigger_check()),
+        ("no BIOSECURE play", "biosecure" not in config.PATHEON_PLAYS),
         ("a deal raises PPD ability to pay", _deal_check()),
+        ("board: share shift and 30-day triggers, no week-on-week deltas", _board_check()),
         ("APMEA country split drops Europe and the Americas",
          lens.split_apmea(["Argentina", "Australia", "Belgium", "China", "South Africa", "Israel", "United States"])
          == (["Australia", "China", "South Africa", "Israel"], 3)),
         ("a US recall outranks a phase 3 readout: quality remediation, then back to launch", _recall_check()),
-        ("a news headline with WuXi switches the Patheon play to de-risk, and clears on re-score", _bios_news_check()),
-        ("a WuXi trial collaborator switches the Patheon play to de-risk", _bios_trial_check()),
-        ("Novotech is not a Chinese CDMO", acct("celltrion")["china_cdmo_partners"] == []),
+
         ("phase 3 readout gives the launch play", acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["launch"]),
         ("every TA has a matrix row", set(p["matrix"]) == set(lens.TA_KEYS)),
         ("'other' TA is last", config.THERAPY_AREAS[-1]["key"] == "other"),

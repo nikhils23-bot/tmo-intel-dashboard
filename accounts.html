@@ -23,13 +23,12 @@
     <div><h3>Patheon score: who will need outside manufacturing, in our modalities, soon?</h3><ul class="small">
       <li><b>Late-stage demand</b> {{ (PATHEON_W.late_demand * 100)|int }}%: molecules in phase 3 (×1) and phase 2 (×0.5)</li>
       <li><b>Launch proximity</b> {{ (PATHEON_W.launch_proximity * 100)|int }}%: phase 3 readouts due in 18 months, plus recent US NDA/BLA approvals (×2)</li>
-      <li><b>Supply-shift triggers</b> {{ (PATHEON_W.supply_triggers * 100)|int }}%: Chinese CDMO exposure (BIOSECURE: WuXi or Asymchem/Porton listed as a collaborator on its trials, named with them in a headline in the last 12 months, or in SEC filings); licensing deal in the news; US recall</li>
+      <li><b>Supply-shift triggers</b> {{ (PATHEON_W.supply_triggers * 100)|int }}%: licensing deal in the news (0.7, not for global key accounts); US recall in the last 12 months (0.5)</li>
       <li><b>Modality fit</b> {{ (PATHEON_W.modality_fit * 100)|int }}%: biologics, bispecifics, peptides/GLP-1 highest; oral solids 0.8; ADCs 0.7 until confirmed</li>
-      <li><b>Make-or-buy</b> {{ (PATHEON_W.make_or_buy * 100)|int }}%: emerging innovator 1.0; global key account 0.5 (overflow, second source); biosimilar major 0.4</li>
+      <li><b>Make-or-buy</b> {{ (PATHEON_W.make_or_buy * 100)|int }}%: emerging sponsor 1.0; global key account 0.5 (overflow, second source)</li>
       <li><b>Global supply need</b> {{ (PATHEON_W.global_supply * 100)|int }}%: share of trials also in the US/Europe</li>
       <li><b>APAC proximity</b> {{ (PATHEON_W.apac_proximity * 100)|int }}%: share of trials in China, Southeast Asia or Australia, near the Suzhou, Singapore and Brisbane sites</li></ul>
-      <p class="small"><b>Plays</b> (first that applies): {{ PATHEON_PLAYS.biosecure }} (Chinese CDMO seen on its trials, in the news or in SEC filings) ·
-      {{ PATHEON_PLAYS.transfer }} (licensing deal in the news) · {{ PATHEON_PLAYS.quality }} (US recall in 12 months) ·
+      <p class="small"><b>Plays</b> (first that applies): {{ PATHEON_PLAYS.transfer }} (licensing deal in the news) · {{ PATHEON_PLAYS.quality }} (US recall in 12 months) ·
       {{ PATHEON_PLAYS.launch }} (phase 3 readout or US approval) · {{ PATHEON_PLAYS.clinical }}.</p></div>
   </div>
   <p class="small muted">Volume measures are relative: the most active APMEA sponsor scores 100 on that measure. The scores cannot see existing contracts;
@@ -45,8 +44,6 @@
     {% for v in PPD_PLAYS.values() %}<option {% if f.ppd_play == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
   <label>Patheon play <select name="patheon_play"><option value="">All</option>
     {% for v in PATHEON_PLAYS.values() %}<option {% if f.patheon_play == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-  <label>Type <select name="kind"><option value="">All</option>
-    {% for v in ['Innovator', 'Innovator + biosimilar', 'Biosimilar developer'] %}<option {% if f.kind == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
   <label>Segment <select name="segment">
     <option value="">All sponsors</option>
     <option value="regional" {% if f.segment == 'regional' %}selected{% endif %}>Excluding global key accounts</option>
@@ -67,7 +64,7 @@
     {% for a in rows %}
     <tr><td>{{ a.rank }}</td>
       <td><a href="{{ url_for('account', slug=a.slug) }}"><b>{{ a.name }}</b></a>
-        <div class="meta">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}
+        <div class="meta">{{ a.trials }} active APMEA trials{% if a.global_key %} · global key account{% endif %}
           {% if a.existing_relationship %} · <span class="good">existing PPD/Patheon collaborator</span>{% endif %}
           {% if a.rival_partners %} · rival CRO named: {{ a.rival_partners|map('first')|join(', ') }}{% endif %}</div>
         <div><span class="playtag"><b>PPD</b> {{ a.ppd_play }}</span><span class="playtag"><b>Patheon</b> {{ a.patheon_play }}</span></div>
