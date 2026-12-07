@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-07.b6" #}
+{# BUILD = "2026-12-07.b8" #}
 {% block title %}Target accounts · APMEA Biopharma Services Desk{% endblock %}
 {% block content %}
 <section class="intro"><div>
@@ -23,14 +23,14 @@
     <div><h3>Patheon score: who will need outside manufacturing, in our modalities, soon?</h3><ul class="small">
       <li><b>Late-stage demand</b> {{ (PATHEON_W.late_demand * 100)|int }}%: molecules in phase 3 (×1) and phase 2 (×0.5)</li>
       <li><b>Launch proximity</b> {{ (PATHEON_W.launch_proximity * 100)|int }}%: phase 3 readouts due in 18 months, plus recent US NDA/BLA approvals (×2)</li>
-      <li><b>Supply-shift triggers</b> {{ (PATHEON_W.supply_triggers * 100)|int }}%: named with WuXi or Asymchem in SEC filings (BIOSECURE); licensing deal in the news; US recall</li>
+      <li><b>Supply-shift triggers</b> {{ (PATHEON_W.supply_triggers * 100)|int }}%: Chinese CDMO exposure (BIOSECURE: WuXi or Asymchem/Porton listed as a collaborator on its trials, named with them in a headline in the last 12 months, or in SEC filings); licensing deal in the news; US recall</li>
       <li><b>Modality fit</b> {{ (PATHEON_W.modality_fit * 100)|int }}%: biologics, bispecifics, peptides/GLP-1 highest; oral solids 0.8; ADCs 0.7 until confirmed</li>
       <li><b>Make-or-buy</b> {{ (PATHEON_W.make_or_buy * 100)|int }}%: emerging innovator 1.0; global key account 0.5 (overflow, second source); biosimilar major 0.4</li>
       <li><b>Global supply need</b> {{ (PATHEON_W.global_supply * 100)|int }}%: share of trials also in the US/Europe</li>
       <li><b>APAC proximity</b> {{ (PATHEON_W.apac_proximity * 100)|int }}%: share of trials in China, Southeast Asia or Australia, near the Suzhou, Singapore and Brisbane sites</li></ul>
-      <p class="small"><b>Plays</b> (first that applies): {{ PATHEON_PLAYS.biosecure }} (named with a Chinese CDMO in SEC filings) ·
-      {{ PATHEON_PLAYS.transfer }} (licensing deal in the news) · {{ PATHEON_PLAYS.launch }} (phase 3 readout or US approval) ·
-      {{ PATHEON_PLAYS.quality }} (US recall) · {{ PATHEON_PLAYS.clinical }}.</p></div>
+      <p class="small"><b>Plays</b> (first that applies): {{ PATHEON_PLAYS.biosecure }} (Chinese CDMO seen on its trials, in the news or in SEC filings) ·
+      {{ PATHEON_PLAYS.transfer }} (licensing deal in the news) · {{ PATHEON_PLAYS.quality }} (US recall in 12 months) ·
+      {{ PATHEON_PLAYS.launch }} (phase 3 readout or US approval) · {{ PATHEON_PLAYS.clinical }}.</p></div>
   </div>
   <p class="small muted">Volume measures are relative: the most active APMEA sponsor scores 100 on that measure. The scores cannot see existing contracts;
   the registry rarely names a sponsor's CRO, and nothing public shows a company's own manufacturing capacity, so outsourcing and make-or-buy use rules of thumb.</p>

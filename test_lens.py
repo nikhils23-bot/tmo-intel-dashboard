@@ -12,7 +12,7 @@ import config
 import lens
 import portfolio
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 # --- Therapy area: (conditions, title, expected) ----------------------------
 TA = [
@@ -292,6 +292,34 @@ def _portfolio_checks(fail):
         portfolio.score_accounts(p["accounts"], {})
         return ok
 
+    def _bios_news_check():
+        a = acct("innovent")
+        portfolio.score_accounts(p["accounts"], {a["slug"]: {"biosecure_news": 1,
+                                 "biosecure_items": [{"title": "Innovent signs with WuXi Biologics", "url": "u"}]}})
+        a = acct("innovent")
+        ok = (a["patheon_play"] == config.PATHEON_PLAYS["biosecure"] and a["biosecure_via"] == ["news"]
+              and a["components"]["patheon"]["supply_triggers"] >= 0.6)
+        portfolio.score_accounts(p["accounts"], {})
+        a = acct("innovent")
+        return ok and not a["biosecure_via"] and not a["biosecure_items"]
+
+    def _bios_trial_check():
+        a = acct("pfizer")
+        a["china_cdmo_partners"] = [("WuXi AppTec", 1)]
+        portfolio.score_accounts(p["accounts"], {})
+        ok = acct("pfizer")["biosecure_via"] == ["trial collaborator"] \
+            and acct("pfizer")["patheon_play"] == config.PATHEON_PLAYS["biosecure"]
+        acct("pfizer")["china_cdmo_partners"] = []
+        portfolio.score_accounts(p["accounts"], {})
+        return ok
+
+    def _recall_check():
+        a = acct("innovent")                    # has a phase 3 readout due
+        portfolio.score_accounts(p["accounts"], {a["slug"]: {"recalls": 2}})
+        ok = acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["quality"]
+        portfolio.score_accounts(p["accounts"], {})
+        return ok and acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["launch"]
+
     def _deal_check():
         a = acct("akeso")
         before = a["components"]["ppd"]["ability_to_pay"]
@@ -345,7 +373,7 @@ def _portfolio_checks(fail):
               if r["country"] == "Korea, Republic of")["trials_per_m"] == 0.1),
         ("weights sum to 1", abs(sum(config.PPD_WEIGHTS.values()) - 1) < 1e-9
          and abs(sum(config.PATHEON_WEIGHTS.values()) - 1) < 1e-9),
-        ("Pfizer gets the preferred-provider play",
+        ("Pfizer gets the global key account expansion play",
          acct("pfizer")["ppd_play"] == config.PPD_PLAYS["global_key"]),
         ("Akeso (US/EU trials, phase 3) gets the global phase 3 play",
          acct("akeso")["ppd_play"] == config.PPD_PLAYS["global_build"]),
@@ -358,6 +386,10 @@ def _portfolio_checks(fail):
          and acct("celltrion")["winnability"] == "rival"),
         ("a SEC/WuXi signal switches the Patheon play to de-risk and raises the score", _signal_check()),
         ("a deal raises PPD ability to pay", _deal_check()),
+        ("a US recall outranks a phase 3 readout: quality remediation, then back to launch", _recall_check()),
+        ("a news headline with WuXi switches the Patheon play to de-risk, and clears on re-score", _bios_news_check()),
+        ("a WuXi trial collaborator switches the Patheon play to de-risk", _bios_trial_check()),
+        ("Novotech is not a Chinese CDMO", acct("celltrion")["china_cdmo_partners"] == []),
         ("phase 3 readout gives the launch play", acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["launch"]),
         ("every TA has a matrix row", set(p["matrix"]) == set(lens.TA_KEYS)),
         ("'other' TA is last", config.THERAPY_AREAS[-1]["key"] == "other"),

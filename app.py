@@ -31,7 +31,7 @@ import registries
 import streams
 import trials
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -407,7 +407,9 @@ def market():
     return _page("market.html", "market", f=f, news=news[:config.MAX_PANEL_STORIES], news_total=len(news),
                  by_kind=by_kind, counts=counts.most_common(), subject=data.get("subject_news", []),
                  edgar=reg.get("edgar", []), wiki=sorted(wiki, key=lambda w: -w["last30"]),
-                 deals=data.get("deals", [])[:25])
+                 deals=data.get("deals", [])[:25], bios_news=data.get("biosecure_news", [])[:20],
+                 bios_trials=[a for a in data.get("portfolio", {}).get("accounts", [])
+                              if a.get("ranked") and a.get("china_cdmo_partners")][:20])
 
 
 @app.route("/voice")

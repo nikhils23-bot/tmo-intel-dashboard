@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 import config
 import lens
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 
 def _date(text):
@@ -192,6 +192,7 @@ def accounts(trials, today):
         partners = Counter(p for t in rows for p in t["partners"])
         own = sum(n for p, n in partners.items() if p.startswith("Thermo Fisher"))
         rival_partners = [(p, n) for p, n in partners.most_common() if not p.startswith("Thermo Fisher")]
+        china_cdmo = [(p, n) for p, n in rival_partners if p in config.BIOSECURE_CDMOS]
         demand = 0.0
         for t in rows:
             w = config.PHASE_WEIGHTS.get(t["phase"], 1.0) if t["phase"] else 0.5
@@ -221,7 +222,7 @@ def accounts(trials, today):
             "late_share": sum(1 for t in rows if t["phase"] >= 2) / len(rows),
             "mrct_share": sum(1 for t in rows if t["mrct"]) / len(rows),
             "phase_mix": dict(Counter(_phase_bucket(t["phase"]) for t in rows)),
-            "partners": partners.most_common(), "rival_partners": rival_partners,
+            "partners": partners.most_common(), "rival_partners": rival_partners, "china_cdmo_partners": china_cdmo,
             "existing_relationship": own > 0, "demand": demand,
             "p2_readouts": p2_readouts, "p3_readouts": p3_readouts, "apac_share": apac_share,
             "p3_mols": sum(1 for m in lead_mols.values() if m["phase"] >= 3),
@@ -248,15 +249,21 @@ def _segment(a):
 
 def score_accounts(accounts, signals=None):
     """Score every account for PPD (CRO) and Patheon (CDMO), assign each a play,
-    and rank. `signals` = {slug: {"us_approvals", "recalls", "deals", "edgar"}}
+    and rank. `signals` = {slug: {"us_approvals", "recalls", "deals", "edgar",
+    "biosecure_news", "biosecure_items"}}
     from registries and news; missing signals count as none. Pure: re-running
     with new signals simply re-scores."""
     fresh = signals is not None              # a new signal set replaces the old one entirely
     signals = signals or {}
     for a in accounts:
         s = signals.get(a["slug"], {})
-        for k in ("us_approvals", "recalls", "deals", "edgar"):
+        for k in ("us_approvals", "recalls", "deals", "edgar", "biosecure_news"):
             a[k] = s.get(k, 0 if fresh else a.get(k, 0)) or 0
+        a["biosecure_items"] = s.get("biosecure_items", [] if fresh else a.get("biosecure_items", []))
+        # BIOSECURE exposure: SEC filings, news, or a Chinese CDMO/CRO on the account's own trials
+        a["biosecure_via"] = [lab for lab, on in (("SEC filing", a["edgar"]), ("news", a["biosecure_news"]),
+                                                  ("trial collaborator", a.get("china_cdmo_partners")))
+                              if on]
         a["next_raw"] = 2 * a["p2_readouts"] + a["new_trials"]
         a["late_raw"] = a["p3_mols"] + 0.5 * a["p2_mols"]
         a["launch_raw"] = a["p3_readouts"] + 2 * a["us_approvals"]
@@ -271,7 +278,7 @@ def score_accounts(accounts, signals=None):
         pay = "signal" if (a["deals"] or a["us_approvals"]) else "none"
         fit = (sum(config.MODALITY_FIT.get(m, 0.5) * n for m, n in a["modalities"].items())
                / max(1, sum(a["modalities"].values()))) if a["modalities"] else config.MODALITY_FIT["unknown"]
-        triggers = min(1.0, 0.6 * (a["edgar"] > 0) + 0.5 * (a["deals"] > 0 and not a["global_key"])
+        triggers = min(1.0, 0.6 * bool(a["biosecure_via"]) + 0.5 * (a["deals"] > 0 and not a["global_key"])
                        + 0.3 * (a["recalls"] > 0))
         ppd = {
             "clinical_demand": _log_norm(a["demand"], top["demand"]),
@@ -307,14 +314,14 @@ def score_accounts(accounts, signals=None):
             a["ppd_play"] = config.PPD_PLAYS["regional"]
         else:
             a["ppd_play"] = config.PPD_PLAYS["early"]
-        if a["edgar"]:
+        if a["biosecure_via"]:
             a["patheon_play"] = config.PATHEON_PLAYS["biosecure"]
         elif a["deals"] and not a["global_key"]:
             a["patheon_play"] = config.PATHEON_PLAYS["transfer"]
+        elif a["recalls"]:                    # a recent US recall outranks a launch: rarer, more urgent
+            a["patheon_play"] = config.PATHEON_PLAYS["quality"]
         elif a["p3_readouts"] or a["us_approvals"]:
             a["patheon_play"] = config.PATHEON_PLAYS["launch"]
-        elif a["recalls"]:
-            a["patheon_play"] = config.PATHEON_PLAYS["quality"]
         else:
             a["patheon_play"] = config.PATHEON_PLAYS["clinical"]
         a["ranked"] = a["trials"] >= config.MIN_TRIALS_FOR_RANKING

@@ -19,7 +19,7 @@ Editing tips
 - A dead source shows up on /sources. Fix it by deleting its line here.
 """
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 # ---------------------------------------------------------------------------
 # 1. Regions (APMEA). Countries use ClinicalTrials.gov spellings; variants are
@@ -443,7 +443,7 @@ P2_READOUT_WINDOW_DAYS = 365
 P3_READOUT_WINDOW_DAYS = 548
 
 # Plays: the sale each account calls for (first rule that matches wins).
-PPD_PLAYS = {"global_key": "Preferred-provider expansion",
+PPD_PLAYS = {"global_key": "Global key account expansion",
              "global_build": "Global phase 3 build-out",
              "regional": "Regional execution",
              "early": "Early development support"}
@@ -871,6 +871,18 @@ EDGAR_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Samsung Biologics", "Lotte Bi
 EDGAR_FORMS = "10-K,10-Q,8-K,20-F,S-1"
 # Filers naming these (Chinese CDMOs under BIOSECURE) get Patheon's supply-shift trigger.
 EDGAR_TRIGGER_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Asymchem"]
+
+# BIOSECURE signal without SEC EDGAR: two free sources that need no key.
+#  1. ClinicalTrials.gov: a Chinese CDMO/CRO listed as a collaborator on the account's trials.
+#  2. News (Google News, 12 months): a headline naming the account together with WuXi,
+#     Asymchem/Porton or BIOSECURE. Picked up from every news stream plus these searches.
+BIOSECURE_CDMOS = ["WuXi Biologics", "WuXi AppTec", "Asymchem / Porton"]   # names as in COMPETITORS
+BIOSECURE_TERMS = ["wuxi", "asymchem", "porton pharma", "porton advanced", "biosecure"]
+BIOSECURE_NEWS_QUERIES = ['"BIOSECURE Act" biotech', '"BIOSECURE" manufacturing switch',
+                          '"WuXi Biologics" agreement', '"WuXi XDC" collaboration',
+                          '"WuXi AppTec" contract', '"Asymchem" OR "Porton Pharma" agreement']
+BIOSECURE_NEWS_WINDOW = "when:1y"
+BIOSECURE_NEWS_DAYS = 365
 EDGAR_WINDOW_DAYS = 365
 EDGAR_SPACING = 0.3
 

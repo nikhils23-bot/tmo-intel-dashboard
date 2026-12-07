@@ -13,7 +13,7 @@ import re
 
 import config
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 _WORD_RE = {}
 

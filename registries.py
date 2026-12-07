@@ -26,7 +26,7 @@ import config
 import lens
 import streams
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 OPENFDA = "https://api.fda.gov/drug"
 

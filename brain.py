@@ -21,7 +21,7 @@ import urllib.request
 
 import config
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -414,6 +414,7 @@ def write_account_angles(accounts):
                     f"{', '.join(p for p, _ in a.get('rival_partners', [])) or 'none'} | existing collaborator of ours: "
                     f"{'yes' if a.get('existing_relationship') else 'no'} | PPD play: {a.get('ppd_play', '')} "
                     f"(score {a['cro_score']}) | Patheon play: {a.get('patheon_play', '')} (score {a['cdmo_score']}) | "
+                    f"Chinese CDMO exposure (BIOSECURE): {', '.join(a.get('biosecure_via', [])) or 'none seen'} | "
                     f"phase 2 readouts due 12 mo: {a.get('p2_readouts', 0)}, phase 3 readouts due 18 mo: {a.get('p3_readouts', 0)} | "
                     f"lead molecules: {mols}")
     prompt = (

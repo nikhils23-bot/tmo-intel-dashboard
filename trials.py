@@ -18,7 +18,7 @@ import urllib.parse
 import config
 import streams
 
-BUILD = "2026-12-07.b6"
+BUILD = "2026-12-07.b8"
 
 
 def _countries():

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-07.b6" #}
+{# BUILD = "2026-12-07.b8" #}
 {% block title %}CDMO & CRO market · APMEA Biopharma Services Desk{% endblock %}
 {% block content %}
 <section class="intro"><div>
@@ -30,11 +30,22 @@
   {% endfor %}
 </div>
 
+<section class="panel">
+  <h2>BIOSECURE watch: accounts named with WuXi or Asymchem/Porton in the news (12 months)</h2>
+  {% if bios_news %}<ul class="compact">
+    {% for s in bios_news %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a>
+      <div class="meta">{% for a in s.accounts %}<a href="{{ url_for('account', slug=a.slug) }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %} · {{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}
+  </ul>{% else %}<p class="muted">No account was named with a Chinese CDMO in the news in the last scan.</p>{% endif %}
+  {% if bios_trials %}<p class="small"><b>On their own trials</b> (ClinicalTrials.gov collaborators):
+    {% for a in bios_trials %}<a href="{{ url_for('account', slug=a.slug) }}">{{ a.name }}</a> ({% for p, n in a.china_cdmo_partners %}{{ p }}{% if not loop.last %}, {% endif %}{% endfor %}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  <p class="muted small">A headline naming both is a lead, not proof of a supply contract: open it before calling. Any of these sets the account's Patheon play to BIOSECURE de-risk / second source.</p>
+</section>
+
 <div class="two">
 <section class="panel">
   <h2>Who depends on APMEA providers: SEC filings naming them (12 months)</h2>
   {% set live = edgar|selectattr('total')|list %}
-  {% if not edgar %}<p class="muted">SEC EDGAR is off until SEC_USER_AGENT is set in Render (see Sources).</p>
+  {% if not edgar %}<p class="muted">SEC EDGAR is off until SEC_USER_AGENT is set in Render (see Sources). The BIOSECURE watch above works without it.</p>
   {% elif not live %}<p class="muted">No filings matched in the last scan.</p>{% endif %}
   {% for e in live %}
     <details><summary><b>{{ e.query }}</b>: {{ e.total }} filings{% if e.filers %}; {{ e.filers|length }} filer{{ 's' if e.filers|length != 1 }} shown{% endif %}</summary>

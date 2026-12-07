@@ -1,4 +1,4 @@
-# APMEA Biopharma Services Desk (build 2026-12-07.b6)
+# APMEA Biopharma Services Desk (build 2026-12-07.b8)
 
 A weekly dashboard for the leadership of a CDMO / CRO business in Asia Pacific,
 the Middle East and Africa. Flask app on Render.
@@ -21,14 +21,17 @@ the Middle East and Africa. Flask app on Render.
 Clinical demand 25% (phase x enrolment x therapy-area priority) · Next award 25% (phase 2 readouts in 12 months x2,
 trials started in 12 months) · Global complexity 15% · Outsourcing need 20% (going global 1.0, other 0.8, global key 0.3) ·
 Ability to pay 10% (deal or US approval) · Winnability 5% (existing collaborator 1.0, none 0.7, rival CRO 0.3).
-Plays: Global phase 3 build-out · Regional execution · Early development support · Preferred-provider expansion.
+Plays: Global phase 3 build-out · Regional execution · Early development support · Global key account expansion.
 
 **Patheon: who will need outside manufacturing, in our modalities, soon?**
 Late-stage demand 25% · Launch proximity 20% (phase 3 readouts in 18 months, US approvals x2) · Supply-shift triggers 20%
-(named with WuXi/Asymchem in SEC filings, licensing deal, US recall) · Modality fit 10% · Make-or-buy 10% ·
+(Chinese CDMO exposure, licensing deal, US recall) · Modality fit 10% · Make-or-buy 10% ·
 Global supply need 10% · APAC proximity 5% (China, Southeast Asia, Australia: near Suzhou, Singapore, Brisbane).
-Plays: BIOSECURE de-risk / second source · Partner tech transfer · Launch & commercial supply · Quality remediation ·
+Plays (first that applies): BIOSECURE de-risk / second source · Partner tech transfer · Quality remediation · Launch & commercial supply ·
 Clinical supply & process development.
+
+A "readout" is a phase 2 or 3 trial whose primary completion date (ClinicalTrials.gov: last patient's
+primary-endpoint data collected) falls inside the window; topline results usually follow within a few months.
 
 Therapy-area and modality weights are assumptions from public signals; set them to the real priorities in `config.py`.
 Thermo Fisher named as a trial collaborator is shown as an existing relationship, never as a rival.
@@ -72,11 +75,18 @@ Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 - Modality is inferred from drug names (-mab, -tide, -vedotin...). Code-named drugs fall back
   to the registry's drug or biological type.
 - Account scores rank sponsors against each other. They cannot see existing contracts.
+- BIOSECURE (Chinese CDMO exposure) comes from three sources: WuXi or Asymchem/Porton listed as a
+  collaborator on the account's own trials (ClinicalTrials.gov), a headline in the last 12 months naming
+  the account with WuXi, Asymchem/Porton or BIOSECURE (Google News, no key), and SEC filings (only with
+  `SEC_USER_AGENT`). A shared headline is a lead, not proof of a supply contract; most sponsors do not
+  list their CDMO in trial records.
 - A trial counts as biosimilar only from its title and its own lead molecule: the title or lead says
   "biosimilar", names a reference brand in a comparison, or uses an explicit equivalence design. Backbone
   drugs given alongside (rituximab in R-CHOP, listed "or approved biosimilar") never count; nor does the
   molecule's originator, nor an ADC built on the reference antibody. "Innovator + biosimilar" needs at
   least two biosimilar trials.
+- Quality remediation fires only for recalling firms that are also trial sponsors. Most APMEA firms with US
+  recalls (OTC, toothpaste, API makers) run no registered trials, so they appear on `/approvals` but not as accounts.
 - Direct RSS feeds in `DIRECT_FEEDS` are unverified; `/sources` shows which work.
 - Registry names are matched to accounts by cleaned company name, so a subsidiary filing under
   another name (e.g. a US arm) can be missed. FAERS volume is a use proxy, not a safety rate.
