@@ -168,7 +168,14 @@ app.jinja_env.filters["date"] = lambda s: (s or "")[:10]
 app.jinja_env.filters["pct"] = lambda x: f"{(x or 0) * 100:.0f}%"
 app.jinja_env.filters["num"] = lambda x: f"{x:,}" if isinstance(x, int) else x
 _COUNTRY_SHOW = {"Korea, Republic of": "South Korea"}
-app.jinja_env.filters["countries"] = lambda cs: ", ".join(_COUNTRY_SHOW.get(c, c) for c in (cs or []))
+def _apmea_countries(cs):
+    """APMEA countries only, then "+N outside APMEA" (the Also US/Europe column covers the rest)."""
+    inside, outside = lens.split_apmea(cs)
+    text = ", ".join(_COUNTRY_SHOW.get(c, c) for c in inside) or "none"
+    return text + (f" (+{outside} outside APMEA)" if outside else "")
+
+
+app.jinja_env.filters["countries"] = _apmea_countries
 app.jinja_env.filters["labels"] = lambda keys, m: [m.get(k, k) for k in (keys or [])]
 
 

@@ -326,6 +326,18 @@ def regions_of_countries(countries):
     return [k for k in REGION_KEYS if k in out]
 
 
+def split_apmea(countries):
+    """(APMEA countries in order, number of other countries). Pages that say
+    "APMEA countries" show only these, with a count of the rest."""
+    inside, outside = [], 0
+    for c in countries or []:
+        if _COUNTRY_REGION.get(country_name(c).lower()):
+            inside.append(c)
+        else:
+            outside += 1
+    return inside, outside
+
+
 def is_mrct(countries):
     return any(country_name(c).lower() in _WESTERN for c in countries)
 

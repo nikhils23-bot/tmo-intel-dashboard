@@ -386,6 +386,9 @@ def _portfolio_checks(fail):
          and acct("celltrion")["winnability"] == "rival"),
         ("a SEC/WuXi signal switches the Patheon play to de-risk and raises the score", _signal_check()),
         ("a deal raises PPD ability to pay", _deal_check()),
+        ("APMEA country split drops Europe and the Americas",
+         lens.split_apmea(["Argentina", "Australia", "Belgium", "China", "South Africa", "Israel", "United States"])
+         == (["Australia", "China", "South Africa", "Israel"], 3)),
         ("a US recall outranks a phase 3 readout: quality remediation, then back to launch", _recall_check()),
         ("a news headline with WuXi switches the Patheon play to de-risk, and clears on re-score", _bios_news_check()),
         ("a WuXi trial collaborator switches the Patheon play to de-risk", _bios_trial_check()),
