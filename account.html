@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-06.b4" #}
+{# BUILD = "2026-12-07.b6" #}
 {% block title %}{{ a.name }} · APMEA Biopharma Services Desk{% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="{{ url_for('accounts') }}">Target accounts</a> › {{ a.name }}</nav>
 <h1>{{ a.name }}</h1>
-<p class="muted">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}{% if a.rank %} · ranked #{{ a.rank }} of the APMEA accounts{% endif %}</p>
+<p class="muted">{{ a.kind }}{% if a.global_key %} · global key account{% endif %}{% if a.rank %} · ranked #{{ a.rank }} of the APMEA accounts{% endif %}
+  {% if a.existing_relationship %} · <span class="good">existing PPD/Patheon collaborator</span>{% endif %}</p>
+{% if a.ppd_play %}<p><span class="playtag"><b>PPD</b> {{ a.ppd_play }}</span><span class="playtag"><b>Patheon</b> {{ a.patheon_play }}</span></p>{% endif %}
 
 {% if angle %}<section class="theread"><h2 class="kicker">Targeting angle · {{ angle.service }}</h2><p class="lede">{{ angle.angle }}</p></section>{% endif %}
 
@@ -19,17 +21,21 @@
 
 <div class="two">
   <section class="panel">
-    <h2>CRO fit: {{ a.cro_score }} / 100</h2>
-    {% for k, v in a.components.cro.items() %}
-      <div class="bar-row"><span class="bar-label">{{ {'activity':'Active trials','momentum':'New trials (12 mo)','late_phase':'Phase 2/3 share','footprint':'APMEA countries','outsourcing':'Outsourcing headroom'}[k] }} <span class="muted">({{ (CRO_W[k]*100)|int }}%)</span></span>
+    {% set ppd_lab = {'clinical_demand':'Clinical demand','next_award':'Next award (readouts, new trials)','global_complexity':'Global complexity','outsourcing_need':'Outsourcing need','ability_to_pay':'Ability to pay','winnability':'Winnability'} %}
+    {% set pat_lab = {'late_demand':'Late-stage demand','launch_proximity':'Launch proximity','supply_triggers':'Supply-shift triggers','modality_fit':'Modality fit','make_or_buy':'Make-or-buy','global_supply':'Global supply need','apac_proximity':'APAC proximity'} %}
+    <h2>PPD score: {{ a.cro_score }} / 100</h2>
+    {% for k, v in (a.components.ppd or {}).items() %}
+      <div class="bar-row"><span class="bar-label">{{ ppd_lab.get(k, k) }} <span class="muted">({{ (PPD_W.get(k, 0)*100)|int }}%)</span></span>
       <span class="bar"><span style="width: {{ (v*100)|round(1) }}%"></span></span><span class="bar-n">{{ (v*100)|round|int }}</span></div>
     {% endfor %}
-    <h2 class="mt">CDMO fit: {{ a.cdmo_score }} / 100</h2>
-    {% for k, v in a.components.cdmo.items() %}
-      <div class="bar-row"><span class="bar-label">{{ {'late_molecules':'Phase 2/3 molecules','modality_fit':'Modality fit','new_molecules':'New molecules (12 mo)','outsourcing':'Outsourcing headroom','global_reach':'US/EU trial share'}[k] }} <span class="muted">({{ (CDMO_W[k]*100)|int }}%)</span></span>
+    <h2 class="mt">Patheon score: {{ a.cdmo_score }} / 100</h2>
+    {% for k, v in (a.components.patheon or {}).items() %}
+      <div class="bar-row"><span class="bar-label">{{ pat_lab.get(k, k) }} <span class="muted">({{ (PATHEON_W.get(k, 0)*100)|int }}%)</span></span>
       <span class="bar"><span style="width: {{ (v*100)|round(1) }}%"></span></span><span class="bar-n">{{ (v*100)|round|int }}</span></div>
     {% endfor %}
-    <p class="muted small">Each bar is the account's position against the most active APMEA sponsor (100). Weights in brackets.</p>
+    <p class="small">Readouts due: {{ a.p2_readouts }} phase 2 (12 months), {{ a.p3_readouts }} phase 3 (18 months) ·
+      signals: {{ a.deals }} deal{{ 's' if a.deals != 1 }} in the news, {{ a.edgar }} SEC filing match{{ 'es' if a.edgar != 1 }} with Chinese CDMOs</p>
+    <p class="muted small">Volume bars show the account against the most active APMEA sponsor (100); the others are rule values (see Target accounts for the rules). Weights in brackets.</p>
   </section>
   <section class="panel">
     <h2>Where and what</h2>
@@ -38,8 +44,10 @@
     <p class="small"><b>APMEA countries:</b> {{ a.countries|countries }}</p>
     <p class="small"><b>Modalities:</b> {% for m, n in a.modalities.items() %}{{ MOD_LABEL[m] }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
     <p class="small"><b>Phase mix:</b> {% for k, lab in [('early','Early 1'),('1','Phase 1'),('2','Phase 2'),('3','Phase 3')] %}{{ lab }}: {{ a.phase_mix.get(k, 0) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
-    <p class="small"><b>Rivals named as trial collaborators:</b>
-      {% if a.partners %}{% for p, n in a.partners %}{{ p }} ({{ n }} trial{{ 's' if n != 1 }}){% if not loop.last %}, {% endif %}{% endfor %}
+    <p class="small"><b>Existing relationship:</b>
+      {% if a.existing_relationship %}<span class="good">PPD or Patheon is named as a collaborator on its trials</span>{% else %}none named in the registry{% endif %}</p>
+    <p class="small"><b>Rival CROs/CDMOs named as trial collaborators:</b>
+      {% if a.rival_partners %}{% for p, n in a.rival_partners %}{{ p }} ({{ n }} trial{{ 's' if n != 1 }}){% if not loop.last %}, {% endif %}{% endfor %}
       {% else %}none in the registry (most sponsors do not list their CRO){% endif %}</p>
     {% if news %}<h3>In the news</h3><ul class="compact">
       {% for s in news %}<li><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title }}</a><div class="meta">{{ s.source }} · {{ s.published|date }}</div></li>{% endfor %}

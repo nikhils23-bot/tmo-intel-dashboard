@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# BUILD = "2026-12-06.b4" #}
+{# BUILD = "2026-12-07.b6" #}
 {% block content %}
 <section class="hero">
   <div class="hero-meta">
@@ -57,22 +57,25 @@
 
 <h2 class="section-title">Who to target</h2>
 <div class="three">
-  {% for title, sub, rows, key in [('Clinical research (PPD fit)', 'Ranked by CRO fit', cro_top, 'cro_score'),
-                                   ('Development & manufacturing (Patheon fit)', 'Ranked by CDMO fit', cdmo_top, 'cdmo_score'),
-                                   ('Biosimilar developers', 'Ranked by overall priority', bios_top, 'score')] %}
+  {% for title, sub, rows, key, play in [('PPD: clinical research', 'Ranked by PPD score; global key accounts listed below', cro_top, 'cro_score', 'ppd_play'),
+                                   ('Patheon: development & manufacturing', 'Ranked by Patheon score', cdmo_top, 'cdmo_score', 'patheon_play'),
+                                   ('Biosimilar developers', 'Ranked by overall priority', bios_top, 'score', 'patheon_play')] %}
   <section class="panel target">
     <h3>{{ title }}</h3><p class="muted small">{{ sub }}</p>
     <ol class="target-list">
     {% for a in rows %}
       <li><div class="t-top"><a href="{{ url_for('account', slug=a.slug) }}"><b>{{ a.name }}</b></a><span class="pill">{{ a[key] }}</span></div>
-        <div class="meta">{{ a.trials }} active APMEA trials · {{ a.late_molecules }} phase 2/3 molecules{% if a.global_key %} · global key account{% endif %}</div>
+        <div class="meta">{{ a.trials }} active APMEA trials · {{ a.late_molecules }} phase 2/3 molecules{% if a.global_key %} · global key account{% endif %}{% if a.existing_relationship %} · <span class="good">existing collaborator</span>{% endif %}</div>
+        {% if a[play] %}<div><span class="playtag">{{ a[play] }}</span></div>{% endif %}
         {% set ang = (briefs.angles or {}).get(a.slug) %}{% if ang %}<div class="angle">{{ ang.angle }}</div>{% endif %}</li>
     {% else %}<li class="muted">None yet.</li>{% endfor %}
     </ol>
   </section>
   {% endfor %}
 </div>
-<p class="small"><a href="{{ url_for('accounts') }}">All target accounts, filters and how the scores work →</a></p>
+{% if key_accounts %}<p class="small"><b>{{ PPD_PLAYS.global_key }}</b> (global key accounts, managed through global deals):
+  {% for a in key_accounts %}<a href="{{ url_for('account', slug=a.slug) }}">{{ a.name }}</a> ({{ a.cro_score }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+<p class="small"><a href="{{ url_for('accounts') }}">All target accounts, filters and how the PPD and Patheon scores work →</a></p>
 
 <h2 class="section-title">What to watch</h2>
 <div class="two">

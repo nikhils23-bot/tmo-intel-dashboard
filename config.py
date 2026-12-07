@@ -19,7 +19,7 @@ Editing tips
 - A dead source shows up on /sources. Fix it by deleting its line here.
 """
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 # ---------------------------------------------------------------------------
 # 1. Regions (APMEA). Countries use ClinicalTrials.gov spellings; variants are
@@ -381,28 +381,80 @@ MIN_TRIALS_FOR_RANKING = 2
 NEW_WINDOW_DAYS = 365          # "new" trials for momentum
 FRESH_WINDOW_DAYS = 90         # "new this quarter" on the overview
 
-# Score weights. Each set must add up to 1.0.
-CRO_WEIGHTS = {            # clinical research fit
-    "activity": 0.30,      # active APMEA trials (log-scaled)
-    "momentum": 0.20,      # trials first posted in the last 12 months
-    "late_phase": 0.15,    # share of trials in phase 2 or 3
-    "footprint": 0.15,     # number of APMEA countries used
-    "outsourcing": 0.20,   # emerging / regional sponsor vs global key account
+# ---------------------------------------------------------------------------
+# Account scoring: one score per business, each answering its own question.
+#   PPD (CRO):      who will award a large clinical study in the next
+#                   12-18 months, and can we win it?
+#   Patheon (CDMO): who will need outside manufacturing capacity, in our
+#                   modalities, soon?
+# Weights in each set must add up to 1.0. Every input is live data.
+# ---------------------------------------------------------------------------
+PPD_WEIGHTS = {
+    "clinical_demand": 0.25,     # trials weighted by phase, enrolment and therapy-area priority
+    "next_award": 0.25,          # phase 2 readouts due in 12 months (x2) + trials started in 12 months
+    "global_complexity": 0.15,   # share of trials also in US/Europe + number of APMEA countries
+    "outsourcing_need": 0.20,    # sponsor segment (see PPD_OUTSOURCING)
+    "ability_to_pay": 0.10,      # licensing / funding deal in the news, or a recent US approval
+    "winnability": 0.05,         # existing PPD/Patheon collaborator vs a rival CRO named
 }
-CDMO_WEIGHTS = {           # development & manufacturing fit
-    "late_molecules": 0.35,  # distinct molecules in phase 2/3
-    "modality_fit": 0.20,    # how well the modalities match CDMO capabilities
-    "new_molecules": 0.15,   # molecules first seen in the last 12 months
-    "outsourcing": 0.20,
-    "global_reach": 0.10,    # share of trials that also run in US/EU (needs global supply)
+PATHEON_WEIGHTS = {
+    "late_demand": 0.25,         # molecules in phase 3 (x1) and phase 2 (x0.5)
+    "launch_proximity": 0.20,    # phase 3 readouts due in 18 months + recent US NDA/BLA approvals (x2)
+    "supply_triggers": 0.20,     # named with a Chinese CDMO in SEC filings; out-licensing deal; US recall
+    "modality_fit": 0.10,        # see MODALITY_FIT
+    "make_or_buy": 0.10,         # see PATHEON_MAKE_OR_BUY
+    "global_supply": 0.10,       # share of trials also in US/Europe (needs FDA/EMA-grade supply)
+    "apac_proximity": 0.05,      # share of trials near Patheon's APAC sites (see PATHEON_APAC_REGIONS)
 }
-OUTSOURCING_GLOBAL_KEY = 0.4   # outsourcing headroom given to global key accounts
-OUTSOURCING_OTHER = 1.0
-# How well each modality fits a full-service CDMO (biologics, sterile fill-finish,
-# oral solid dose, viral vector). Change these to match your own capability view.
-MODALITY_FIT = {"mab": 1.0, "adc": 1.0, "bispecific": 1.0, "protein": 0.9,
-                "peptide": 1.0, "small": 0.8, "gene": 0.9, "vaccine": 0.7,
-                "cell": 0.6, "oligo": 0.6, "biologic": 0.9, "unknown": 0.5}
+
+# PPD therapy-area priority. Defaults reflect where PPD shows the most public
+# depth (infectious disease and vaccines, oncology/haematology, immunology,
+# rare disease). They are assumptions: set them to the real priorities.
+PPD_TA_WEIGHTS = {"oncology": 1.0, "infectious": 1.0, "immunology": 0.9, "hematology_rare": 0.9,
+                  "metabolic": 0.8, "neuroscience": 0.8, "cardiorenal": 0.8, "respiratory": 0.6,
+                  "ophthalmology": 0.6, "musculoskeletal": 0.6, "other": 0.5}
+PHASE_WEIGHTS = {0.5: 0.5, 1: 1.0, 2: 2.0, 3: 3.0, 4: 1.0}
+ENROLMENT_CAP = 2000            # enrolment adds up to 1x on top of the phase weight
+
+# Sponsor segments
+GOING_GLOBAL_MRCT_SHARE = 0.2   # a non-global-key sponsor with this share of US/EU trials is "going global"
+PPD_OUTSOURCING = {"global_key": 0.3,     # buys through global preferred-provider deals: a different sale
+                   "going_global": 1.0,   # APMEA sponsor taking trials to the US/EU: full-service CRO need
+                   "other": 0.8}
+PATHEON_MAKE_OR_BUY = {"global_key": 0.5,        # overflow, second source, US reshoring
+                       "biosimilar_major": 0.4,  # large biosimilar developers mostly make in-house or via affiliates
+                       "biosimilar_other": 0.8,
+                       "other": 1.0}
+BIOSIMILAR_MAJOR_TRIALS = 10    # a biosimilar developer with at least this many APMEA trials is a "major"
+WINNABILITY = {"existing": 1.0, "none": 0.7, "rival": 0.3}
+ABILITY_TO_PAY = {"signal": 1.0, "none": 0.3}
+
+# Patheon modality fit. Biologics and sterile fill-finish (incl. GLP-1 peptides)
+# highest; ADC conjugation is not featured on Patheon's public pages, so it is
+# held at 0.7 until confirmed. Change to match real capacity.
+MODALITY_FIT = {"mab": 1.0, "bispecific": 1.0, "peptide": 1.0, "protein": 0.9, "biologic": 0.9,
+                "vaccine": 0.9, "gene": 0.9, "small": 0.8, "adc": 0.7, "cell": 0.7,
+                "oligo": 0.5, "unknown": 0.5}
+# Regions closest to Patheon's APAC sites (Suzhou clinical supply, Singapore
+# sterile fill-finish, Brisbane biologics).
+PATHEON_APAC_REGIONS = ["china", "sea", "anz"]
+
+P2_READOUT_WINDOW_DAYS = 365
+P3_READOUT_WINDOW_DAYS = 548
+
+# Plays: the sale each account calls for (first rule that matches wins).
+PPD_PLAYS = {"global_key": "Preferred-provider expansion",
+             "global_build": "Global phase 3 build-out",
+             "regional": "Regional execution",
+             "early": "Early development support"}
+PATHEON_PLAYS = {"biosecure": "BIOSECURE de-risk / second source",
+                 "transfer": "Partner tech transfer (out-licensed asset)",
+                 "quality": "Quality remediation",
+                 "launch": "Launch & commercial supply",
+                 "clinical": "Clinical supply & process development"}
+# Words too generic to identify an account in a news headline.
+ACCOUNT_MATCH_SKIP = ["medical", "health", "healthcare", "hospital", "university", "capital",
+                      "vision", "bio", "therapy", "innovation", "innovations", "china", "korea"]
 
 # ---------------------------------------------------------------------------
 # 6. ClinicalTrials.gov (API v2, free, no key)
@@ -817,6 +869,8 @@ EDGAR_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Samsung Biologics", "Lotte Bi
                  "Syngene", "Piramal Pharma", "Asymchem", "Novotech", "Tigermed",
                  "BIOSECURE Act"]
 EDGAR_FORMS = "10-K,10-Q,8-K,20-F,S-1"
+# Filers naming these (Chinese CDMOs under BIOSECURE) get Patheon's supply-shift trigger.
+EDGAR_TRIGGER_QUERIES = ["WuXi Biologics", "WuXi AppTec", "Asymchem"]
 EDGAR_WINDOW_DAYS = 365
 EDGAR_SPACING = 0.3
 

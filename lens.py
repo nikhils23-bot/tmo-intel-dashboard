@@ -13,7 +13,7 @@ import re
 
 import config
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 _WORD_RE = {}
 
@@ -190,28 +190,36 @@ def _is_originator(ref, sponsor):
     return False
 
 
-def programme_kind(title, interventions_text, conditions=(), sponsor=""):
+def programme_kind(title, lead_text, conditions=(), sponsor="", all_text=""):
     """("biosimilar" | "generic" | "innovator", reference_inn_or_None).
 
-    Biosimilar when the text says "biosimilar"; or names the reference BRAND
-    together with a comparison word; or names the reference INN together with
-    a strict equivalence design. Never when the sponsor is the molecule's
-    originator (its own new formulations and indications), and a reference
-    INN inside an ADC name (trastuzumab deruxtecan) does not count."""
-    text = f"{title} {interventions_text} {' '.join(conditions)}".lower()
-    scan = _ADC_RE.sub(" ", text)
-    ref = _reference_in(scan)
+    Judged on the trial TITLE and the trial's LEAD molecule (its name and
+    other names) only. Backbone drugs given alongside, such as rituximab in
+    R-CHOP or trastuzumab in a combination, are listed in registries with brand
+    names or "or an approved biosimilar", and must not make the trial a
+    biosimilar programme.
+
+    Biosimilar when the title or the lead molecule says "biosimilar"; or the
+    title or lead names the reference BRAND and the title compares; or the
+    title uses an explicit equivalence design and names the reference. Never
+    when the sponsor is the reference's originator, and a reference INN inside
+    an ADC name (trastuzumab deruxtecan) does not count. `all_text` (every
+    intervention) is used only for generic bioequivalence markers."""
+    t = _ADC_RE.sub(" ", f"{title} {' '.join(conditions)}".lower())
+    lead = _ADC_RE.sub(" ", (lead_text or "").lower())
+    scan = f"{t} {lead}"
+    ref = _reference_in(lead) or _reference_in(t)
     if ref and _is_originator(ref, sponsor):
         return "innovator", None
-    if any(m in scan for m in config.BIOSIMILAR_MARKERS):
+    if any(m in t for m in config.BIOSIMILAR_MARKERS) or any(m in lead for m in config.BIOSIMILAR_MARKERS):
         return "biosimilar", ref
     if ref:
         brands = config.REFERENCE_BIOLOGICS[ref][1]
         brand_named = any(hit(scan, b) for b in brands)
-        compared = any(hit(scan, w) for w in config.COMPARE_WORDS)
-        if (brand_named and compared) or any(m in scan for m in config.EQUIVALENCE_MARKERS):
+        compared = any(hit(t, w) for w in config.COMPARE_WORDS)
+        if (brand_named and compared) or any(m in t for m in config.EQUIVALENCE_MARKERS):
             return "biosimilar", ref
-    if any(m in text for m in config.GENERIC_MARKERS):
+    if any(m in f"{t} {(all_text or lead).lower()}" for m in config.GENERIC_MARKERS):
         return "generic", ref
     return "innovator", None
 
@@ -279,7 +287,7 @@ def molecules_of(interventions):
         seen.add(key)
         out.append({"key": key, "name": disp,
                     "modality": modality(iv.get("name", ""), itype, iv.get("other") or []),
-                    "type": itype})
+                    "type": itype, "raw": " ".join([iv.get("name", "")] + list(iv.get("other") or []))})
     return out
 
 
@@ -383,6 +391,27 @@ def match_account(name, idx):
     return None
 
 
+_SKIP_TOK = set(config.ACCOUNT_MATCH_SKIP)
+
+
+def account_mentions(text, accounts):
+    """Accounts named in a headline: the full cleaned name, or a distinctive
+    last word (e.g. "hengrui", "bioepis"), or the alias (e.g. "MSD")."""
+    low = (text or "").lower().replace("'", "")
+    out = []
+    for a in accounts:
+        toks = a["key"].split()
+        cands = [a["key"]]
+        if len(toks) >= 2 and len(toks[-1]) >= 5 and toks[-1] not in _SKIP_TOK:
+            cands.append(toks[-1])
+        alias = (a.get("name") or "").lower()
+        if alias and alias != a["key"] and len(alias) >= 3:
+            cands.append(alias)
+        if any(c and c not in _SKIP_TOK and len(c) >= 3 and _present(low, c) for c in cands):
+            out.append(a)
+    return out
+
+
 _MONEY_RE = re.compile(r"(?:us)?\$\s?(\d+(?:[.,]\d+)?)\s?(billion|bn|b|million|mn|m)\b", re.I)
 
 
@@ -416,7 +445,8 @@ def annotate_trial(t):
     iv_text = " ".join([iv.get("name", "") + " " + " ".join(iv.get("other") or []) for iv in ivs])
     mols = molecules_of(ivs)
     lead = lead_molecule(mols)
-    kind, ref = programme_kind(t.get("title", ""), iv_text, t.get("conditions") or [], t.get("sponsor", ""))
+    kind, ref = programme_kind(t.get("title", ""), lead["raw"] if lead else "",
+                               t.get("conditions") or [], t.get("sponsor", ""), iv_text)
     ta = therapy_area(t.get("conditions") or [], t.get("keywords") or [], t.get("title", ""))
     if ta == "other" and ref:
         ta = config.REFERENCE_BIOLOGICS[ref][0]

@@ -32,7 +32,7 @@ import registries
 import streams
 import trials
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 DATA_FILE = os.environ.get("DATA_FILE", "data.json")
 _save_lock = threading.Lock()
@@ -411,8 +411,32 @@ def _refresh(include_voice, include_ai):
             deals.append(dict(d, title=s_["title"], url=s_["url"], source=s_.get("source", ""),
                               published=s_.get("published", ""), regions=s_.get("regions", [])))
     data["deals"] = _dedupe(deals)[:60]
-    connectors.append({"name": "Deal terms (parsed from news)", "used_for": "CDMO & CRO market",
+    connectors.append({"name": "Deal terms (parsed from news)", "used_for": "CDMO & CRO market, account scoring",
                        "state": "live" if news else "down", "detail": f"{len(data['deals'])} deals with stated values"})
+
+    # Re-score accounts with registry and news signals (PPD and Patheon models)
+    ranked_now = [a for a in port["accounts"] if a.get("ranked")]
+    signals = {}
+    def _sig(slug):
+        return signals.setdefault(slug, {"us_approvals": 0, "recalls": 0, "deals": 0, "edgar": 0})
+    for slug, p_ in reg.get("accounts", {}).items():
+        _sig(slug)["us_approvals"] = sum(1 for r in p_.get("approvals", []) if r["type"] in ("NDA", "BLA"))
+        _sig(slug)["recalls"] = len(p_.get("recalls", []))
+    for d in data["deals"]:
+        for a in lens.account_mentions(d["title"], ranked_now):
+            _sig(a["slug"])["deals"] += 1
+            d.setdefault("accounts", []).append({"slug": a["slug"], "name": a["name"]})
+    for e in reg.get("edgar", []):
+        if e["query"] not in config.EDGAR_TRIGGER_QUERIES:
+            continue
+        for f in e.get("filers", []):
+            a = lens.match_account(f["name"], idx)
+            if a:
+                _sig(a["slug"])["edgar"] += 1
+                f["account_slug"], f["account_name"] = a["slug"], a["name"]
+    portfolio.score_accounts(port["accounts"], signals)
+    save(data)
+    _log(f"accounts re-scored with signals for {len(signals)} accounts")
     _log(f"{len(raw)} news items, {len(news)} kept, {len(rivals)} competitor stories")
 
     # 5. Practitioner voice

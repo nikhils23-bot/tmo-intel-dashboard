@@ -31,7 +31,7 @@ import registries
 import streams
 import trials
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -57,10 +57,16 @@ EXPECTED_FILES = ["config.py", "lens.py", "portfolio.py", "trials.py", "registri
                   "streams.py", "brain.py", "app.py", "test_lens.py"] + TEMPLATES + \
                  ["style.css", "requirements.txt", "render.yaml"]
 
-TABS = [("overview", "Overview"), ("therapy_areas", "Therapy areas"), ("molecules", "Molecules"),
-        ("catalysts", "Catalysts"), ("accounts", "Target accounts"), ("biosimilars", "Biosimilars"),
-        ("approvals", "Approvals & quality"), ("markets", "Markets"),
-        ("market", "CDMO & CRO market"), ("voice", "Voice"), ("sources", "Sources")]
+# Five main tabs; related pages sit under them as sub-tabs. Every page keeps
+# its own address, so links stay shareable.
+TAB_GROUPS = [
+    ("Overview", [("overview", "Overview")]),
+    ("Pipeline", [("therapy_areas", "Therapy areas"), ("molecules", "Molecules"), ("catalysts", "Readouts")]),
+    ("Accounts", [("accounts", "Target accounts"), ("approvals", "US approvals & quality")]),
+    ("Biosimilars", [("biosimilars", "Biosimilars")]),
+    ("Market", [("market", "Competitors & deals"), ("markets", "Countries"), ("voice", "Voice")]),
+]
+TABS = [(ep, label) for _, subs in TAB_GROUPS for ep, label in subs] + [("sources", "Sources")]
 
 
 # ---------------------------------------------------------------------------
@@ -171,9 +177,10 @@ def _globals():
     return {"BUILD": BUILD, "REGIONS": config.REGIONS, "TAS": config.THERAPY_AREAS,
             "REGION_LABEL": lens.REGION_LABEL, "TA_LABEL": lens.TA_LABEL,
             "MOD_LABEL": config.MODALITY_LABELS, "MODALITIES": config.MODALITIES,
-            "TOPICS": config.NEWS_TOPICS, "TABS": TABS, "PROGRESS": collectors.PROGRESS,
-            "LOCK_ON": _lock_on(), "qs": _qs, "CRO_W": config.CRO_WEIGHTS,
-            "CDMO_W": config.CDMO_WEIGHTS}
+            "TOPICS": config.NEWS_TOPICS, "TABS": TABS, "TAB_GROUPS": TAB_GROUPS,
+            "PROGRESS": collectors.PROGRESS, "LOCK_ON": _lock_on(), "qs": _qs,
+            "PPD_W": config.PPD_WEIGHTS, "PATHEON_W": config.PATHEON_WEIGHTS,
+            "PPD_PLAYS": config.PPD_PLAYS, "PATHEON_PLAYS": config.PATHEON_PLAYS}
 
 
 @app.before_request
@@ -232,8 +239,9 @@ def overview():
                  late_pct=(k.get("late_stage", 0) / k["trials"]) if k.get("trials") else 0,
                  readouts_6m=sum(1 for c in cats if c["date"] <= d180), readouts_3m=sum(1 for c in cats if c["date"] <= d90),
                  soon=soon, where=where, peak=peak, ranked_n=len(ranked),
-                 cro_top=sorted(ranked, key=lambda a: -a["cro_score"])[:5],
+                 cro_top=sorted([a for a in ranked if not a["global_key"]], key=lambda a: -a["cro_score"])[:5],
                  cdmo_top=sorted(ranked, key=lambda a: -a["cdmo_score"])[:5],
+                 key_accounts=sorted([a for a in ranked if a["global_key"]], key=lambda a: -a["cro_score"])[:4],
                  bios_top=[a for a in ranked if a["kind"] == "Biosimilar developer"][:5],
                  approvals=approvals, recall_n=len(recalls),
                  recall_firms=Counter(r["firm"] for r in recalls).most_common(3),
@@ -344,15 +352,18 @@ def markets():
 
 @app.route("/accounts")
 def accounts():
-    f = _args("region", "ta", "kind", "segment", "sort", "q")
+    f = _args("region", "ta", "kind", "segment", "sort", "q", "ppd_play", "patheon_play")
     rows = [a for a in collectors.load()["portfolio"].get("accounts", []) if a.get("ranked")
             and (not f["region"] or f["region"] in a["regions"])
             and (not f["ta"] or f["ta"] in a["tas"])
             and (not f["kind"] or a["kind"] == f["kind"])
             and (f["segment"] != "regional" or not a["global_key"])
             and (f["segment"] != "global" or a["global_key"])
-            and (not f["q"] or f["q"].lower() in a["name"].lower())]
-    key = {"cro": "cro_score", "cdmo": "cdmo_score", "trials": "trials"}.get(f["sort"], "score")
+            and (not f["q"] or f["q"].lower() in a["name"].lower())
+            and (not f["ppd_play"] or a.get("ppd_play") == f["ppd_play"])
+            and (not f["patheon_play"] or a.get("patheon_play") == f["patheon_play"])]
+    key = {"ppd": "cro_score", "patheon": "cdmo_score", "cro": "cro_score", "cdmo": "cdmo_score",
+           "trials": "trials"}.get(f["sort"], "score")
     rows = sorted(rows, key=lambda a: -a[key])
     page_rows, page, pages = _paginate(rows)
     return _page("accounts.html", "accounts", f=f, rows=page_rows, total=len(rows), page=page, pages=pages)

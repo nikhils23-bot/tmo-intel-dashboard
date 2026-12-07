@@ -12,7 +12,7 @@ import config
 import lens
 import portfolio
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 # --- Therapy area: (conditions, title, expected) ----------------------------
 TA = [
@@ -88,8 +88,17 @@ MODALITY = [
     ("JS001", "", "unknown"),
 ]
 
-# --- Programme kind: (title, interventions_text, expected_kind, expected_ref[, sponsor])
+# --- Programme kind: (title, lead_molecule_text, expected_kind, expected_ref[, sponsor])
 KIND = [
+    # Backbone drugs listed with brands or "or biosimilar" must not flag the trial
+    ("Zilovertamab vedotin with R-CHP versus R-CHOP in untreated DLBCL", "Zilovertamab vedotin",
+     "innovator", None, "Merck Sharp & Dohme LLC"),
+    ("MK-1045 and rituximab in follicular lymphoma", "MK-1045", "innovator", None, "Merck Sharp & Dohme LLC"),
+    ("AZD0120 versus standard therapy in multiple myeloma", "AZD0120", "innovator", None, "AstraZeneca"),
+    ("Giredestrant plus pertuzumab and trastuzumab versus standard therapy", "giredestrant", "innovator", None, "Roche"),
+    # Real biosimilar designs still caught
+    ("A Study of DRL_RI in Rheumatoid Arthritis", "DRL_RI proposed rituximab biosimilar", "biosimilar", "rituximab", "Dr. Reddy's Laboratories Limited"),
+    ("Efficacy of HLX11 compared with Perjeta in breast cancer", "HLX11", "biosimilar", "pertuzumab", "Henlius"),
     ("Ravulizumab versus eculizumab in PNH", "ravulizumab", "innovator", None, "AstraZeneca"),
     ("Eculizumab equivalence study of ABP 959 vs Soliris", "ABP 959", "biosimilar", "eculizumab", "Amgen"),
     ("Subcutaneous vs IV pembrolizumab: pharmacokinetic equivalence", "MK-3475A", "innovator", None, "Merck Sharp & Dohme LLC"),
@@ -215,10 +224,10 @@ REGISTRY_NAMES = [   # (registry name, account key it must match, or None)
 ]
 
 
-def _trial(nct, sponsor, cond, iv, phases, countries, posted, kind_title="", itype="DRUG"):
+def _trial(nct, sponsor, cond, iv, phases, countries, posted, kind_title="", itype="DRUG", extra_ivs=()):
     return lens.annotate_trial({
         "nct": nct, "title": kind_title or f"Study of {iv}", "conditions": cond, "keywords": [],
-        "interventions": [{"type": itype, "name": iv, "other": []}], "phases": phases,
+        "interventions": [{"type": itype, "name": iv, "other": []}] + list(extra_ivs), "phases": phases,
         "sponsor": sponsor, "sponsor_class": "INDUSTRY", "collaborators": [],
         "countries": countries, "start": posted, "first_posted": posted,
         "status": "RECRUITING", "enrollment": 100})
@@ -257,11 +266,44 @@ def _portfolio_checks(fail):
         _trial("N8", "Celltrion", ["Osteoporosis"], "CT-P41", ["PHASE3"], ["Korea, Republic of"], old,
                kind_title="Comparative study of CT-P41 and Prolia", itype="BIOLOGICAL"),
         _trial("N9", "US Only Co", ["Gout"], "X-1", ["PHASE2"], ["United States"], recent),
+        _trial("N10", "Merck Sharp & Dohme LLC", ["DLBCL"], "Zilovertamab vedotin", ["PHASE3"], ["Japan"], recent,
+               kind_title="Zilovertamab vedotin with R-CHP versus R-CHOP in DLBCL",
+               extra_ivs=[{"type": "BIOLOGICAL", "name": "Rituximab", "other": ["Rituxan", "MabThera", "or approved biosimilar"]}]),
+        _trial("N11", "Merck Sharp & Dohme LLC", ["Follicular lymphoma"], "MK-1045", ["PHASE2"], ["Korea, Republic of"], recent,
+               kind_title="MK-1045 and rituximab in follicular lymphoma", itype="BIOLOGICAL",
+               extra_ivs=[{"type": "BIOLOGICAL", "name": "Rituximab", "other": ["Rituxan", "biosimilar rituximab"]}]),
     ]
+    trials.append(_trial("N12", "Innovent Biologics", ["Obesity"], "Mazdutide", ["PHASE3"], ["China"], recent))
+    trials[-1]["primary_completion"] = "2027-03-01"
+    trials.append(_trial("N13", "Innovent Biologics", ["Obesity"], "Mazdutide", ["PHASE3"], ["China"], recent))
+    trials[0]["partners"] = ["Thermo Fisher (PPD/Patheon)"]
+    trials[6]["partners"] = ["Novotech"]
     p = portfolio.build(trials, today)
+
+    def acct(prefix):
+        return next(a for a in p["accounts"] if a["key"].startswith(prefix))
+
+    def _signal_check():
+        a = acct("innovent")
+        before = a["cdmo_score"]
+        portfolio.score_accounts(p["accounts"], {a["slug"]: {"edgar": 1}})
+        a = acct("innovent")
+        ok = a["patheon_play"] == config.PATHEON_PLAYS["biosecure"] and a["cdmo_score"] > before
+        portfolio.score_accounts(p["accounts"], {})
+        return ok
+
+    def _deal_check():
+        a = acct("akeso")
+        before = a["components"]["ppd"]["ability_to_pay"]
+        portfolio.score_accounts(p["accounts"], {a["slug"]: {"deals": 1}})
+        after = acct("akeso")["components"]["ppd"]["ability_to_pay"]
+        portfolio.score_accounts(p["accounts"], {})
+        return after > before
     checks = [
-        ("kpis.trials counts APMEA only", p["kpis"]["trials"] == 8),
-        ("matrix oncology all incl. biosimilars via reference", p["matrix"]["oncology"]["all"] == 4),
+        ("kpis.trials counts APMEA only", p["kpis"]["trials"] == 12),
+        ("MSD trials with rituximab backbone stay innovator",
+         any(a["name"] == "MSD" and a["kind"] == "Innovator" and a["biosimilar_trials"] == 0 for a in p["accounts"])),
+        ("matrix oncology all incl. biosimilars via reference", p["matrix"]["oncology"]["all"] == 6),
         ("matrix oncology china", p["matrix"]["oncology"]["china"] == 2),
         ("matrix oncology anz", p["matrix"]["oncology"]["anz"] == 1),
         ("matrix metabolic japan", p["matrix"]["metabolic"]["japan"] == 2),
@@ -281,6 +323,10 @@ def _portfolio_checks(fail):
         ("Akeso outranks Pfizer", [a["name"] for a in p["accounts"]].index(
             next(a["name"] for a in p["accounts"] if a["name"].lower().startswith("akeso"))) <
          [a["name"] for a in p["accounts"]].index("Pfizer")),
+        ("account_mentions finds Hengrui and Bioepis",
+         [a["key"] for a in lens.account_mentions("Hengrui inks deal; Samsung Bioepis wins nod",
+          [{"key": "jiangsu hengrui", "name": "Jiangsu Hengrui"}, {"key": "samsung bioepis", "name": "Samsung Bioepis"},
+           {"key": "shanghai medical", "name": "Shanghai Medical"}])] == ["jiangsu hengrui", "samsung bioepis"]),
         ("single-trial sponsor unranked", all(a["rank"] is None for a in p["accounts"] if a["trials"] < 2)),
         ("ivonescimab highest phase 3", any(m["name"] == "Ivonescimab" and m["phase"] == 3 for m in p["molecules"])),
         ("Akeso mrct share 1/3", any(a["name"].lower().startswith("akeso") and abs(a["mrct_share"] - 1 / 3) < 1e-6
@@ -293,12 +339,26 @@ def _portfolio_checks(fail):
                       "2027-02-01", "2027-02-01", "", "2027-01-01"])], today)] == ["N2", "N4", "N7", "N1"]),
         ("markets counts trials per country",
          next(r for r in portfolio.markets(trials, {"KOR": {"population": 51_000_000}})
-              if r["country"] == "Korea, Republic of")["trials"] == 4),
+              if r["country"] == "Korea, Republic of")["trials"] == 5),
         ("markets trials per million",
          next(r for r in portfolio.markets(trials, {"KOR": {"population": 50_000_000}})
-              if r["country"] == "Korea, Republic of")["trials_per_m"] == 0.08),
-        ("weights sum to 1", abs(sum(config.CRO_WEIGHTS.values()) - 1) < 1e-9
-         and abs(sum(config.CDMO_WEIGHTS.values()) - 1) < 1e-9),
+              if r["country"] == "Korea, Republic of")["trials_per_m"] == 0.1),
+        ("weights sum to 1", abs(sum(config.PPD_WEIGHTS.values()) - 1) < 1e-9
+         and abs(sum(config.PATHEON_WEIGHTS.values()) - 1) < 1e-9),
+        ("Pfizer gets the preferred-provider play",
+         acct("pfizer")["ppd_play"] == config.PPD_PLAYS["global_key"]),
+        ("Akeso (US/EU trials, phase 3) gets the global phase 3 play",
+         acct("akeso")["ppd_play"] == config.PPD_PLAYS["global_build"]),
+        ("global key account outsourcing need is 0.3",
+         acct("pfizer")["components"]["ppd"]["outsourcing_need"] == 0.3),
+        ("Thermo Fisher collaborator is an existing relationship, not a rival",
+         acct("akeso")["existing_relationship"] and not acct("akeso")["rival_partners"]
+         and acct("akeso")["winnability"] == "existing"),
+        ("Novotech collaborator is a rival", acct("celltrion")["rival_partners"] == [("Novotech", 1)]
+         and acct("celltrion")["winnability"] == "rival"),
+        ("a SEC/WuXi signal switches the Patheon play to de-risk and raises the score", _signal_check()),
+        ("a deal raises PPD ability to pay", _deal_check()),
+        ("phase 3 readout gives the launch play", acct("innovent")["patheon_play"] == config.PATHEON_PLAYS["launch"]),
         ("every TA has a matrix row", set(p["matrix"]) == set(lens.TA_KEYS)),
         ("'other' TA is last", config.THERAPY_AREAS[-1]["key"] == "other"),
     ]
@@ -328,6 +388,8 @@ def _run():
         sponsor = row[4] if len(row) > 4 else ""
         total += 1
         got = lens.programme_kind(title, ivs, (), sponsor)
+        if row[0].startswith("Bioequivalence"):
+            got = lens.programme_kind(title, ivs, (), sponsor, ivs)
         if got != (exp, ref):
             fail(f"KIND       {title!r} got={got} expected={(exp, ref)}")
     for raw, exp in MOLECULE:

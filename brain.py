@@ -21,7 +21,7 @@ import urllib.request
 
 import config
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -410,13 +410,17 @@ def write_account_angles(accounts):
         mols = ", ".join(f"{m['name']} ({m['modality']}, P{m['phase']:g})" for m in a["top_molecules"][:5])
         rows.append(f"[{i}] {a['name']} | {a['kind']} | {a['trials']} active trials | countries "
                     f"{', '.join(a['countries'][:6])} | areas {', '.join(list(a['tas'])[:3])} | "
-                    f"multi-regional share {a['mrct_share']:.0%} | rivals seen as collaborators: "
-                    f"{', '.join(p for p, _ in a['partners']) or 'none'} | lead molecules: {mols}")
+                    f"multi-regional share {a['mrct_share']:.0%} | rival CROs named as collaborators: "
+                    f"{', '.join(p for p, _ in a.get('rival_partners', [])) or 'none'} | existing collaborator of ours: "
+                    f"{'yes' if a.get('existing_relationship') else 'no'} | PPD play: {a.get('ppd_play', '')} "
+                    f"(score {a['cro_score']}) | Patheon play: {a.get('patheon_play', '')} (score {a['cdmo_score']}) | "
+                    f"phase 2 readouts due 12 mo: {a.get('p2_readouts', 0)}, phase 3 readouts due 18 mo: {a.get('p3_readouts', 0)} | "
+                    f"lead molecules: {mols}")
     prompt = (
         f"You advise the leadership of {config.BUSINESS_DESCRIPTION} on which biopharma accounts to "
         "prioritise. For each account below, write ONE sentence (max 30 words) on the most "
         "promising angle: clinical research (CRO), development & manufacturing (CDMO), or both, "
-        "and why, based ONLY on the data given. Do not invent facts.\n"
+        "and why, based ONLY on the data given; use the plays as a guide. Do not invent facts.\n"
         'Return JSON only: {"angles": [{"i": 0, "service": "CRO|CDMO|Both", "angle": "..."}]}\n\n'
         + "\n".join(rows))
     data = call(prompt, 2000)

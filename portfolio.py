@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 import config
 import lens
 
-BUILD = "2026-12-06.b4"
+BUILD = "2026-12-07.b6"
 
 
 def _date(text):
@@ -190,6 +190,21 @@ def accounts(trials, today):
                 "Innovator + biosimilar" if bios >= config.MIN_BIOSIMILAR_TRIALS_FOR_LABEL else "Innovator")
         countries = sorted({c for t in rows for c in t["countries"] if lens.regions_of_countries([c])})
         partners = Counter(p for t in rows for p in t["partners"])
+        own = sum(n for p, n in partners.items() if p.startswith("Thermo Fisher"))
+        rival_partners = [(p, n) for p, n in partners.most_common() if not p.startswith("Thermo Fisher")]
+        demand = 0.0
+        for t in rows:
+            w = config.PHASE_WEIGHTS.get(t["phase"], 1.0) if t["phase"] else 0.5
+            enr = min(t.get("enrollment") or 0, config.ENROLMENT_CAP) / config.ENROLMENT_CAP
+            demand += w * (1 + enr) * config.PPD_TA_WEIGHTS.get(t["ta"], 0.5)
+        p2_end = (today + dt.timedelta(days=config.P2_READOUT_WINDOW_DAYS))
+        p3_end = (today + dt.timedelta(days=config.P3_READOUT_WINDOW_DAYS))
+        def _due(t, end):
+            d = _date(t.get("primary_completion"))
+            return d is not None and today <= d <= end
+        p2_readouts = sum(1 for t in rows if 2 <= t["phase"] < 3 and _due(t, p2_end))
+        p3_readouts = sum(1 for t in rows if t["phase"] >= 3 and _due(t, p3_end))
+        apac_share = sum(1 for t in rows if set(t["regions"]) & set(config.PATHEON_APAC_REGIONS)) / len(rows)
         raw.append({
             "key": key, "slug": lens.slug(key), "name": name,
             "global_key": lens.is_global_key(name, key),
@@ -206,45 +221,107 @@ def accounts(trials, today):
             "late_share": sum(1 for t in rows if t["phase"] >= 2) / len(rows),
             "mrct_share": sum(1 for t in rows if t["mrct"]) / len(rows),
             "phase_mix": dict(Counter(_phase_bucket(t["phase"]) for t in rows)),
-            "partners": partners.most_common(),
+            "partners": partners.most_common(), "rival_partners": rival_partners,
+            "existing_relationship": own > 0, "demand": demand,
+            "p2_readouts": p2_readouts, "p3_readouts": p3_readouts, "apac_share": apac_share,
+            "p3_mols": sum(1 for m in lead_mols.values() if m["phase"] >= 3),
+            "p2_mols": sum(1 for m in lead_mols.values() if 2 <= m["phase"] < 3),
             "top_molecules": sorted(({"key": k, **v} for k, v in lead_mols.items()),
                                     key=lambda m: -m["phase"])[:25],
             "ncts": [t["nct"] for t in sorted(rows, key=lambda t: -t["phase"])][:60],
-            "_fit": (sum(config.MODALITY_FIT.get(m["modality"], 0.5) for m in lead_mols.values())
-                     / len(lead_mols)) if lead_mols else config.MODALITY_FIT["unknown"],
         })
 
-    ranked = [a for a in raw if a["trials"] >= config.MIN_TRIALS_FOR_RANKING]
-    tops = {f: max([a[f] for a in ranked] or [0]) for f in
-            ("trials", "new_trials", "late_molecules", "new_molecules")}
-    tops["countries"] = max([len(a["countries"]) for a in ranked] or [0])
-    for a in raw:
-        out_h = config.OUTSOURCING_GLOBAL_KEY if a["global_key"] else config.OUTSOURCING_OTHER
-        cro = {
-            "activity": _log_norm(a["trials"], tops["trials"]),
-            "momentum": _log_norm(a["new_trials"], tops["new_trials"]),
-            "late_phase": a["late_share"],
-            "footprint": _log_norm(len(a["countries"]), tops["countries"]),
-            "outsourcing": out_h,
+    return score_accounts(raw)
+
+
+def _segment(a):
+    """(PPD outsourcing segment, Patheon make-or-buy segment)."""
+    if a["global_key"]:
+        return "global_key", "global_key"
+    ppd = "going_global" if a["mrct_share"] >= config.GOING_GLOBAL_MRCT_SHARE else "other"
+    if a["kind"] == "Biosimilar developer":
+        pat = "biosimilar_major" if a["trials"] >= config.BIOSIMILAR_MAJOR_TRIALS else "biosimilar_other"
+    else:
+        pat = "other"
+    return ppd, pat
+
+
+def score_accounts(accounts, signals=None):
+    """Score every account for PPD (CRO) and Patheon (CDMO), assign each a play,
+    and rank. `signals` = {slug: {"us_approvals", "recalls", "deals", "edgar"}}
+    from registries and news; missing signals count as none. Pure: re-running
+    with new signals simply re-scores."""
+    fresh = signals is not None              # a new signal set replaces the old one entirely
+    signals = signals or {}
+    for a in accounts:
+        s = signals.get(a["slug"], {})
+        for k in ("us_approvals", "recalls", "deals", "edgar"):
+            a[k] = s.get(k, 0 if fresh else a.get(k, 0)) or 0
+        a["next_raw"] = 2 * a["p2_readouts"] + a["new_trials"]
+        a["late_raw"] = a["p3_mols"] + 0.5 * a["p2_mols"]
+        a["launch_raw"] = a["p3_readouts"] + 2 * a["us_approvals"]
+    ranked = [a for a in accounts if a["trials"] >= config.MIN_TRIALS_FOR_RANKING]
+    top = {f: max([a[f] for a in ranked] or [0]) for f in ("demand", "next_raw", "late_raw", "launch_raw")}
+    top["countries"] = max([len(a["countries"]) for a in ranked] or [0])
+
+    for a in accounts:
+        seg_ppd, seg_pat = _segment(a)
+        rival = bool(a.get("rival_partners"))
+        win = ("existing" if a.get("existing_relationship") else "rival" if rival else "none")
+        pay = "signal" if (a["deals"] or a["us_approvals"]) else "none"
+        fit = (sum(config.MODALITY_FIT.get(m, 0.5) * n for m, n in a["modalities"].items())
+               / max(1, sum(a["modalities"].values()))) if a["modalities"] else config.MODALITY_FIT["unknown"]
+        triggers = min(1.0, 0.6 * (a["edgar"] > 0) + 0.5 * (a["deals"] > 0 and not a["global_key"])
+                       + 0.3 * (a["recalls"] > 0))
+        ppd = {
+            "clinical_demand": _log_norm(a["demand"], top["demand"]),
+            "next_award": _log_norm(a["next_raw"], top["next_raw"]),
+            "global_complexity": 0.5 * a["mrct_share"] + 0.5 * _log_norm(len(a["countries"]), top["countries"]),
+            "outsourcing_need": config.PPD_OUTSOURCING[seg_ppd],
+            "ability_to_pay": config.ABILITY_TO_PAY[pay],
+            "winnability": config.WINNABILITY[win],
         }
-        cdmo = {
-            "late_molecules": _log_norm(a["late_molecules"], tops["late_molecules"]),
-            "modality_fit": a.pop("_fit"),
-            "new_molecules": _log_norm(a["new_molecules"], tops["new_molecules"]),
-            "outsourcing": out_h,
-            "global_reach": a["mrct_share"],
+        pat = {
+            "late_demand": _log_norm(a["late_raw"], top["late_raw"]),
+            "launch_proximity": _log_norm(a["launch_raw"], top["launch_raw"]),
+            "supply_triggers": triggers,
+            "modality_fit": fit,
+            "make_or_buy": config.PATHEON_MAKE_OR_BUY[seg_pat],
+            "global_supply": a["mrct_share"],
+            "apac_proximity": a["apac_share"],
         }
-        cro = {k: min(1.0, v) for k, v in cro.items()}
-        cdmo = {k: min(1.0, v) for k, v in cdmo.items()}
-        a["components"] = {"cro": cro, "cdmo": cdmo}
-        a["cro_score"] = round(100 * sum(config.CRO_WEIGHTS[k] * v for k, v in cro.items()))
-        a["cdmo_score"] = round(100 * sum(config.CDMO_WEIGHTS[k] * v for k, v in cdmo.items()))
+        ppd = {k: round(min(1.0, max(0.0, v)), 4) for k, v in ppd.items()}
+        pat = {k: round(min(1.0, max(0.0, v)), 4) for k, v in pat.items()}
+        a["components"] = {"ppd": ppd, "patheon": pat}
+        a["cro_score"] = round(100 * sum(config.PPD_WEIGHTS[k] * v for k, v in ppd.items()))
+        a["cdmo_score"] = round(100 * sum(config.PATHEON_WEIGHTS[k] * v for k, v in pat.items()))
         a["score"] = round((a["cro_score"] + a["cdmo_score"]) / 2)
+        a["segment"] = seg_ppd
+        a["winnability"] = win
+        # Plays: the sale each account calls for
+        if a["global_key"]:
+            a["ppd_play"] = config.PPD_PLAYS["global_key"]
+        elif a["mrct_share"] >= config.GOING_GLOBAL_MRCT_SHARE and (a["p2_readouts"] or a["late_share"] >= 0.5):
+            a["ppd_play"] = config.PPD_PLAYS["global_build"]
+        elif a["mrct_share"] < config.GOING_GLOBAL_MRCT_SHARE and a["late_share"] >= 0.3:
+            a["ppd_play"] = config.PPD_PLAYS["regional"]
+        else:
+            a["ppd_play"] = config.PPD_PLAYS["early"]
+        if a["edgar"]:
+            a["patheon_play"] = config.PATHEON_PLAYS["biosecure"]
+        elif a["deals"] and not a["global_key"]:
+            a["patheon_play"] = config.PATHEON_PLAYS["transfer"]
+        elif a["p3_readouts"] or a["us_approvals"]:
+            a["patheon_play"] = config.PATHEON_PLAYS["launch"]
+        elif a["recalls"]:
+            a["patheon_play"] = config.PATHEON_PLAYS["quality"]
+        else:
+            a["patheon_play"] = config.PATHEON_PLAYS["clinical"]
         a["ranked"] = a["trials"] >= config.MIN_TRIALS_FOR_RANKING
-    raw.sort(key=lambda a: (not a["ranked"], -a["score"], -a["trials"], a["name"].lower()))
-    for i, a in enumerate(raw, 1):
+    accounts.sort(key=lambda a: (not a["ranked"], -a["score"], -a["trials"], a["name"].lower()))
+    for i, a in enumerate(accounts, 1):
         a["rank"] = i if a["ranked"] else None
-    return raw
+    return accounts
 
 
 def biosimilars(trials):

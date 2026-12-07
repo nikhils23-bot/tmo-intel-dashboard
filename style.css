@@ -1,4 +1,4 @@
-/* BUILD = "2026-12-06.b4" */
+/* BUILD = "2026-12-07.b6" */
 :root {
   --ink: #15202f; --muted: #5c6678; --line: #e2e6ee; --bg: #f6f7fa; --card: #fff;
   --accent: #0b5cad; --accent-soft: #e8f0fa; --warn: #b42318; --ok: #05603a;
@@ -36,6 +36,14 @@ code { background: #eef0f4; padding: 1px 5px; border-radius: 4px; font-size: 0.9
 .tab-row a { color: #c9d4e5; padding: 10px 12px; font-size: 14px; white-space: nowrap; border-bottom: 3px solid transparent; }
 .tab-row a:hover { color: #fff; text-decoration: none; }
 .tab-row a.on { color: #fff; border-bottom-color: #7fb2ee; font-weight: 600; }
+.subtabs { background: #eef2f8; border-bottom: 1px solid var(--line); }
+.subtabs .tab-row a { color: var(--muted); padding: 8px 12px; font-size: 13.5px; border-bottom: 2px solid transparent; }
+.subtabs .tab-row a:hover { color: var(--ink); }
+.subtabs .tab-row a.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.mast-meta a { color: #b8c3d6; text-decoration: underline; }
+.playtag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; margin: 2px 4px 0 0; color: #3b4556; background: #fff; }
+.playtag b { color: var(--accent); font-weight: 700; }
+.good { color: var(--ok); }
 .banner { background: #fff4d6; border-bottom: 1px solid #f0d58a; font-size: 14px; padding: 8px 0; }
 .footer { color: var(--muted); font-size: 12px; padding-top: 28px; padding-bottom: 36px; }
 
@@ -172,6 +180,7 @@ a.where-row:hover { background: #f4f7fb; text-decoration: none; }
 .tagline { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); margin-right: 4px; }
 
 @media (max-width: 860px) {
+  .tabs .tab-row a { padding: 10px 8px; font-size: 13.5px; }
   .three { grid-template-columns: 1fr; }
   .headline { font-size: 23px; }
   .where-row { grid-template-columns: 110px 1fr 50px; }

@@ -1,4 +1,4 @@
-# BUILD = "2026-12-06.b4"
+# BUILD = "2026-12-07.b6"
 # Optional: Render can read this "blueprint" instead of the manual settings in
 # Part 9 of the brief. Secrets are NOT set here; add them in the Render dashboard.
 services:

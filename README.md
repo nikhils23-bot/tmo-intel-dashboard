@@ -1,23 +1,37 @@
-# APMEA Biopharma Services Desk (build 2026-12-06.b4)
+# APMEA Biopharma Services Desk (build 2026-12-07.b6)
 
 A weekly dashboard for the leadership of a CDMO / CRO business in Asia Pacific,
 the Middle East and Africa. Flask app on Render.
 
-## Tabs (each has its own link)
+## Tabs (five main tabs; every page keeps its own link)
 
-| Tab | Address | What it shows |
+| Tab | Pages | What it shows |
 |---|---|---|
-| Overview | `/` | CXO brief: headline, read and priorities; headline numbers; where to play (therapy areas by region); who to target (CRO fit, CDMO fit, biosimilar developers); what to watch (readouts, deals, rival moves, quality) |
-| Therapy areas | `/therapy-areas`, `/therapy-areas/oncology?region=china` | Therapy area x region heat map; per area: trials, molecules, sponsors, phase and modality mix, read |
-| Molecules | `/molecules` | Every lead molecule, filterable by area, region, phase, modality, innovator / biosimilar |
-| Target accounts | `/accounts`, `/accounts/<name>` | Sponsors ranked for CRO fit and CDMO fit, with the score breakdown, molecules, trials and news |
-| Catalysts | `/catalysts` | Phase 2/3 readouts with APMEA sites due in the next 3-18 months |
-| Biosimilars | `/biosimilars` | Reference biologics, how many developers chase each, and Canadian registrations |
-| Approvals & quality | `/approvals` | New US approvals (NDA/BLA/ANDA) for APMEA accounts; US recalls by APMEA firms |
-| Markets | `/markets` | Per country: trials, phase 3, sponsors, population, health spend, UHC index |
-| CDMO & CRO market | `/market` | Rival moves, SEC filers naming APMEA providers, brand attention, deal terms, news |
-| Voice | `/voice` | Reddit posts and YouTube industry videos (comments read, never stored) |
-| Sources | `/sources` | Live connector status, registry coverage by country, dead news sources, model |
+| Overview | `/` | CXO brief: headline, read and priorities; headline numbers; where to play; who to target for PPD and for Patheon; what to watch |
+| Pipeline | `/therapy-areas`, `/molecules`, `/catalysts` | Therapy area x region heat map and area pages; every lead molecule; phase 2/3 readouts due |
+| Accounts | `/accounts`, `/accounts/<name>`, `/approvals` | Sponsors scored separately for PPD and Patheon, with plays and score breakdowns; US approvals and recalls |
+| Biosimilars | `/biosimilars` | Reference biologics, developer counts, Canadian registrations |
+| Market | `/market`, `/markets`, `/voice` | Rivals, SEC filers, brand attention, deal terms, news; country context; practitioner voice |
+
+`/sources` (live connectors and coverage) is linked from the masthead and footer.
+
+## Account scoring (config.py: PPD_WEIGHTS, PATHEON_WEIGHTS)
+
+**PPD: who will award a large clinical study in 12-18 months, and can we win it?**
+Clinical demand 25% (phase x enrolment x therapy-area priority) · Next award 25% (phase 2 readouts in 12 months x2,
+trials started in 12 months) · Global complexity 15% · Outsourcing need 20% (going global 1.0, other 0.8, global key 0.3) ·
+Ability to pay 10% (deal or US approval) · Winnability 5% (existing collaborator 1.0, none 0.7, rival CRO 0.3).
+Plays: Global phase 3 build-out · Regional execution · Early development support · Preferred-provider expansion.
+
+**Patheon: who will need outside manufacturing, in our modalities, soon?**
+Late-stage demand 25% · Launch proximity 20% (phase 3 readouts in 18 months, US approvals x2) · Supply-shift triggers 20%
+(named with WuXi/Asymchem in SEC filings, licensing deal, US recall) · Modality fit 10% · Make-or-buy 10% ·
+Global supply need 10% · APAC proximity 5% (China, Southeast Asia, Australia: near Suzhou, Singapore, Brisbane).
+Plays: BIOSECURE de-risk / second source · Partner tech transfer · Launch & commercial supply · Quality remediation ·
+Clinical supply & process development.
+
+Therapy-area and modality weights are assumptions from public signals; set them to the real priorities in `config.py`.
+Thermo Fisher named as a trial collaborator is shown as an existing relationship, never as a rival.
 
 ## Data (all fetched live every scan; nothing hand-maintained)
 
@@ -58,9 +72,11 @@ Optional, for higher limits: `OPENFDA_API_KEY`, `NCBI_API_KEY`.
 - Modality is inferred from drug names (-mab, -tide, -vedotin...). Code-named drugs fall back
   to the registry's drug or biological type.
 - Account scores rank sponsors against each other. They cannot see existing contracts.
-- A trial counts as biosimilar only if it says so, names a reference brand in a comparison, or uses an
-  explicit equivalence design; never for the molecule's originator, and never for an ADC built on the
-  reference antibody. "Innovator + biosimilar" needs at least two biosimilar trials.
+- A trial counts as biosimilar only from its title and its own lead molecule: the title or lead says
+  "biosimilar", names a reference brand in a comparison, or uses an explicit equivalence design. Backbone
+  drugs given alongside (rituximab in R-CHOP, listed "or approved biosimilar") never count; nor does the
+  molecule's originator, nor an ADC built on the reference antibody. "Innovator + biosimilar" needs at
+  least two biosimilar trials.
 - Direct RSS feeds in `DIRECT_FEEDS` are unverified; `/sources` shows which work.
 - Registry names are matched to accounts by cleaned company name, so a subsidiary filing under
   another name (e.g. a US arm) can be missed. FAERS volume is a use proxy, not a safety rate.
